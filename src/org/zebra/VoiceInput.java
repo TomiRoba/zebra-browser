@@ -26,9 +26,13 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -37,6 +41,9 @@ import org.json.JSONObject;
 public final class VoiceInput extends Activity {
     private static final int RATE = 16000, STEP = RATE / 10, WHITE = 0xFFFFFFFF, MUTED = 0xFFA8A8A8, CARD = 0xFF1C1C1C;
     private static final int SILENCE = 80, LIMIT = 600;         // в шагах по 0,1 с
+
+    /** SURE: после стольких секунд речи язык больше не перепроверяем. Короче SHORT и с уверенностью ниже DOUBT он ненадёжен. */
+    private static final float SURE = 4, SHORT = 1.5f, DOUBT = 0.2f;
 
     /** Одно прослушивание или скачивание; старое отменяется при смене языка. */
     private static final class Job {
@@ -121,7 +128,7 @@ public final class VoiceInput extends Activity {
             String lang = Speech.LANGS[i];
             boolean on = lang.equals(now);
             TextView chip = label(15, on ? 0xFF000000 : WHITE);
-            chip.setText(Speech.NAMES[i]);
+            chip.setText(i == 0 ? getString(R.string.bar_auto) : Speech.NAMES[i]);
             chip.setPadding(px(16), 0, px(16), 0);
             chip.setBackground(round(on ? WHITE : CARD, 22));
             chip.setSelected(on);
@@ -235,10 +242,12 @@ public final class VoiceInput extends Activity {
     @SuppressLint("MissingPermission")
     private String recognize(Job mine, String lang) throws Exception {
         System.loadLibrary("zebravoice");
+        boolean auto = lang.equals(Speech.AUTO);
         AudioManager sound = getSystemService(AudioManager.class);
         AudioFocusRequest quiet = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE).build();
         AudioRecord record = null;
-        long models = 0, session = 0;
+        long guess = 0;
+        Listener ear = new Listener(auto ? Speech.last(this) : lang);
         try {
             // Пишем сразу, с запасом в 10 секунд: слова, сказанные во время загрузки модели, не пропадут.
             record = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO,
@@ -246,36 +255,114 @@ public final class VoiceInput extends Activity {
             if (record.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("AudioRecord");
             sound.requestAudioFocus(quiet);
             record.startRecording();
-            models = Speech.load(Speech.model(this, lang).getPath(), Speech.pauses(this).getPath());
-            session = Speech.open(models, lang);
-            float[] pcm = new float[STEP];
-            StringBuilder said = new StringBuilder();
-            boolean heard = false, ended = false;
-            for (int step = 0; step < LIMIT && !mine.cancelled && !mine.enough; step++) {
-                int n = record.read(pcm, 0, STEP, AudioRecord.READ_BLOCKING);
+            ear.open();
+            if (auto) guess = Speech.loadGuess(Speech.guess(this).getPath(), Speech.pauses(this).getPath());
+            boolean known = !auto, heard = false;
+            for (int step = 1; step <= LIMIT && !mine.cancelled && !mine.enough; step++) {
+                int n = record.read(ear.pcm, ear.count, STEP, AudioRecord.READ_BLOCKING);
                 if (n <= 0) throw new IllegalStateException("read " + n);
                 float peak = 0;
-                for (int i = 0; i < n; i++) peak = Math.max(peak, Math.abs(pcm[i]));
+                for (int i = 0; i < n; i++) peak = Math.max(peak, Math.abs(ear.pcm[ear.count + i]));
                 float loud = 1 + Math.min(0.3f, peak);
                 show(mine, () -> mic.animate().scaleX(loud).scaleY(loud).setDuration(100));
-                String[] open = {null};
-                ended |= events(Speech.push(session, pcm, n), said, open);
-                if (open[0] != null) {
-                    String now = (said + " " + open[0]).trim();
-                    heard |= !now.isEmpty();
-                    show(mine, () -> text.setText(now));
+                ear.count += n;
+                ear.push(ear.count - n, n);
+                // Первые секунды язык уточняется, пока его не станет слышно уверенно.
+                if (auto && step % 3 == 0 && ear.speech < SURE) {
+                    ear.check(guess, false);
+                    if (!known && ear.speech >= 1) known = true;
                 }
-                if (ended && said.length() > 0) break;           // текст приходит чуть позже сигнала о конце
+                String now = ear.text();
+                heard |= !now.isEmpty();
+                if (known) {
+                    String name = auto ? Speech.name(ear.lang) : null;
+                    show(mine, () -> {
+                        text.setText(now);
+                        if (name != null) status.setText(name);
+                    });
+                }
+                if (ear.ended && ear.said.length() > 0) break;          // текст приходит чуть позже сигнала о конце
                 if (step >= SILENCE && !heard) break;
             }
             if (mine.cancelled) return "";
-            events(Speech.finish(session), said, new String[1]);
+            record.stop();
+            if (auto) {
+                ear.check(guess, true);                 // по всей фразе язык слышно лучше всего
+                Speech.last(this, ear.lang);
+            }
+            ear.finish();
             // Поисковику точка в конце не нужна.
-            return said.toString().trim().replaceAll("[.…]+$", "");
+            return Speech.spell(ear.lang, ear.said.toString().trim()).replaceAll("[.…]+$", "");
         } finally {
             if (record != null) record.release();
             sound.abandonAudioFocusRequest(quiet);
-            Speech.close(models, session);
+            ear.close();
+            Speech.freeGuess(guess);
+        }
+    }
+
+    /** Одна фраза: хранит звук, чтобы переслушать его, если язык оказался другим. */
+    private final class Listener {
+        final float[] pcm = new float[(LIMIT + 1) * STEP], sure = new float[2];
+        final StringBuilder said = new StringBuilder();
+        final Map<String, Long> models = new HashMap<>();
+        String lang, draft = "";
+        int count;
+        float speech;
+        boolean ended;
+        private long session;
+
+        Listener(String lang) {
+            this.lang = lang;
+        }
+
+        void open() throws IOException {
+            String file = Speech.model(VoiceInput.this, lang).getPath();
+            Long model = models.get(file);
+            if (model == null) models.put(file, model = Speech.load(file, Speech.pauses(VoiceInput.this).getPath()));
+            session = Speech.open(model, lang);
+        }
+
+        void push(int from, int size) throws JSONException {
+            hear(Speech.push(session, from == 0 && size == count ? pcm : Arrays.copyOfRange(pcm, from, from + size), size));
+        }
+
+        void finish() throws JSONException {
+            hear(Speech.finish(session));
+        }
+
+        private void hear(byte[] json) throws JSONException {
+            String[] open = {null};
+            ended |= events(json, said, open);
+            if (open[0] != null) draft = open[0];
+        }
+
+        String text() {
+            return Speech.spell(lang, (said + " " + draft).trim());
+        }
+
+        /** Слушает, какой это язык; если другой, распознаёт фразу заново с начала. */
+        void check(long guess, boolean last) throws IOException, JSONException {
+            String choices = Speech.choices(VoiceInput.this), now = Speech.guess(guess, pcm, count, choices, sure, false);
+            speech = sure[1];
+            if (speech < SHORT && sure[0] < DOUBT) {
+                if (!last) return;
+                now = Speech.guess(guess, pcm, count, choices, sure, true);
+            }
+            if (now == null || now.equals(lang)) return;
+            Speech.close(session);
+            session = 0;
+            lang = now;
+            said.setLength(0);
+            draft = "";
+            ended = false;
+            open();
+            for (int at = 0; at < count; at += STEP) push(at, Math.min(STEP, count - at));
+        }
+
+        void close() {
+            Speech.close(session);
+            for (long model : models.values()) Speech.free(model);
         }
     }
 
