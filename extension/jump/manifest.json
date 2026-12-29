@@ -2,7 +2,8 @@
   "manifest_version": 3,
   "name": "Прыжок",
   "description": "Два тапа по пустому месту: справа следующая страница сайта, слева предыдущая.",
-  "version": "2.0",
+  "version": "2.1",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtOpngta8J2PTisvxvw/xybmnxrXIp0FooDBatyhXaSH3WjjOJ3tCEqtZlko/b/uzxJXACUK3nV+mjWzPQ8uEq3eW/KEDW/10zWcN92ej7Yg0f3D9r3eyLE3y/wao6uJPjwxO4j/KD8NubgTda1YQ2JIJPKvSuKhd4QGTQ2FMAnS4GM+GnICE30J4w5A6rKHBA4o1of/RmS2T7MSXeM00hg6SEASWXhE/A0tg5NXWQc7/QpU+6jXlhmvn/BX0kRVLMT3P1REU88+isbO8p1e7O/+VEyV9Y3ze2LAJHR2/2pKre/wGVpksCt3Q6QqL+dWN2wFkabZW02muldG/zBXVLwIDAQAB",
   "minimum_chrome_version": "128",
   "content_scripts": [{ "matches": ["http://*/*", "https://*/*"], "js": ["pages.js", "tap.js"], "run_at": "document_start", "all_frames": true, "match_about_blank": true, "world": "MAIN" }],
   "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" }

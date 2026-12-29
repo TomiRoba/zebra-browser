@@ -25,7 +25,7 @@ import splash  # noqa: E402
 import voice  # noqa: E402
 import zebra  # noqa: E402
 
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 PACKAGE = "app.zebra.browser"
 REPO = "https://github.com/TomiRoba/zebra-browser"
 APK = "Zebra-arm64.apk"     # имя в релизе: по нему приложение скачивает обновление
@@ -265,7 +265,7 @@ def extensions():
     lastik.update({f"icon{s}.png": png(icon.eraser(s)) for s in (16, 32, 48, 128)})
     pub = subprocess.run(["openssl", "rsa", "-in", str(KEYS / "lastik.pem"), "-pubout", "-outform", "DER"],
                          capture_output=True, check=True).stdout
-    # Ключа нет: id считается от пути установки, а он не меняется.
+    # Открытый ключ лежит в manifest.json, от него постоянный id (он же в Boot.JUMP_ID).
     jump = {p.name: p.read_bytes() for p in Path("extension/jump").iterdir()}
     jump.update({f"icon{s}.png": png(icon.jump(s)) for s in (16, 32, 48, 128)})
     out = {"assets/zebra/leaf.txt": f"{leaf.BACK}\n{leaf.FRONT}\n".encode()}

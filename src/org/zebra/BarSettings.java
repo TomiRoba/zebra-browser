@@ -13,6 +13,7 @@ import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Process;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -134,8 +135,11 @@ public final class BarSettings extends Activity {
         });
         title(R.string.hold_title);
         slider(R.string.hold_time, 2, 20, Hold.tenths(this), v -> getString(R.string.hold_value, v / 10f), v -> Hold.tenths(this, v));
-        TextView note = text(getString(R.string.hold_note), 14, MUTED);
-        list.addView(note);
+        list.addView(text(getString(R.string.hold_note), 14, MUTED));
+
+        title(R.string.jump_title);
+        toggle(R.string.jump_on, Boot.jump(this), this::jump);
+        list.addView(text(getString(R.string.jump_note), 14, MUTED));
         scroll.removeAllViews();
         scroll.addView(list);
         scroll.post(() -> {                             // после перестройки всё остаётся на своих местах
@@ -188,6 +192,21 @@ public final class BarSettings extends Activity {
                         });
                     }
                 }).show();
+    }
+
+    /** Расширения загружаются при запуске, поэтому предлагаем перезапустить браузер. */
+    private void jump(boolean on) {
+        Boot.jump(this, on);
+        new AlertDialog.Builder(this).setMessage(R.string.jump_restart)
+                .setPositiveButton(R.string.jump_now, (dialog, which) -> {
+                    Bar.updateAll(this);
+                    startActivity(new Intent().setClassName(this, "org.chromium.chrome.browser.BrowserRestartActivity")
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            .putExtra("org.chromium.chrome.browser.BrowserRestartActivity.main_pid", Process.myPid())
+                            .putExtra("org.chromium.chrome.browser.BrowserRestartActivity.restart", true));
+                    finish();
+                })
+                .setNegativeButton(R.string.jump_later, null).show();
     }
 
     private interface Check {

@@ -19,6 +19,7 @@ import org.json.JSONObject;
 /** Распаковывает встроенные расширения и отдаёт их пути для --load-extension. */
 public final class Boot {
     private static final String[] NAMES = {"lastik", "cookies", "jump"};
+    private static final String JUMP_ID = "klhbfbmpoddoojoedeinblgfflhhndjo";      // от ключа в extension/jump/manifest.json
 
     private Boot() {}
 
@@ -26,6 +27,7 @@ public final class Boot {
         SiteIcons.start(context);
         try {
             seedPreferences(context);
+            if (jump(context)) allowIncognito(context, JUMP_ID);
         } catch (Exception e) {
             Log.e("Zebra", "preferences", e);
         }
@@ -34,6 +36,7 @@ public final class Boot {
             File root = new File(context.getFilesDir(), "zebra_extensions");
             StringBuilder paths = new StringBuilder();
             for (String name : NAMES) {
+                if (name.equals("jump") && !jump(context)) continue;
                 File dir = new File(root, name);
                 unpack(context, name, dir);
                 if (paths.length() > 0) paths.append(',');
@@ -66,22 +69,58 @@ public final class Boot {
     private static void seedPreferences(Context context) throws Exception {
         File mark = new File(context.getFilesDir(), "zebra_dark_sites");
         if (mark.exists()) return;
-        File prefs = new File(context.getDir("chrome", Context.MODE_PRIVATE), "Default/Preferences");
-        JSONObject root = new JSONObject();
-        if (prefs.exists()) {
-            try (InputStream in = new FileInputStream(prefs)) {
-                root = new JSONObject(new String(in.readAllBytes(), "UTF-8"));
-            }
-        }
+        JSONObject root = readPreferences(context);
         child(child(root, "webkit"), "webprefs").put("amoled_dark_backgrounds_enabled", true);
         child(child(root, "profile"), "default_content_setting_values").put("auto_dark_web_content", 1);
+        writePreferences(context, root);
+        mark.createNewFile();
+    }
+
+    /** Один раз разрешает расширению работать в инкогнито; выключенное человеком не трогает. */
+    private static void allowIncognito(Context context, String id) throws Exception {
+        File mark = new File(context.getFilesDir(), "zebra_incognito_" + id);
+        if (mark.exists()) return;
+        JSONObject root = readPreferences(context);
+        JSONObject one = child(child(child(root, "extensions"), "settings"), id);
+        if (!one.has("incognito")) {
+            one.put("incognito", true);
+            writePreferences(context, root);
+        }
+        mark.createNewFile();
+    }
+
+    /** Включён ли «Прыжок». Меняется в BarSettings, действует со следующего запуска браузера. */
+    static boolean jump(Context context) {
+        return context.getSharedPreferences("zebra", Context.MODE_PRIVATE).getBoolean("jump", true);
+    }
+
+    static void jump(Context context, boolean on) {
+        // commit: сразу после этого процесс могут перезапустить.
+        context.getSharedPreferences("zebra", Context.MODE_PRIVATE).edit().putBoolean("jump", on).commit();
+        // Пока расширение выключено, браузер может забыть его разрешения; при включении выдадим заново.
+        new File(context.getFilesDir(), "zebra_incognito_" + JUMP_ID).delete();
+    }
+
+    private static File preferences(Context context) {
+        return new File(context.getDir("chrome", Context.MODE_PRIVATE), "Default/Preferences");
+    }
+
+    private static JSONObject readPreferences(Context context) throws Exception {
+        File prefs = preferences(context);
+        if (!prefs.exists()) return new JSONObject();
+        try (InputStream in = new FileInputStream(prefs)) {
+            return new JSONObject(new String(in.readAllBytes(), "UTF-8"));
+        }
+    }
+
+    private static void writePreferences(Context context, JSONObject root) throws Exception {
+        File prefs = preferences(context);
         prefs.getParentFile().mkdirs();
         File temp = new File(prefs.getPath() + ".zebra");
         try (FileOutputStream os = new FileOutputStream(temp)) {
             os.write(root.toString().getBytes("UTF-8"));
         }
         if (!temp.renameTo(prefs)) throw new IOException(prefs.getPath());
-        mark.createNewFile();
     }
 
     private static JSONObject child(JSONObject parent, String name) throws Exception {
