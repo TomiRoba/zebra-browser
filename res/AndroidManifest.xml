@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Компоненты «Зебры»: build.py дописывает их в манифест основы. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.zebra.splash">
+    <application>
+        <receiver android:name="org.zebra.BarWidget" android:exported="true" android:label="@string/bar_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/bar" />
+        </receiver>
+        <activity android:name="org.zebra.BarAction" android:exported="false" android:theme="@style/ZebraClear"
+            android:taskAffinity="" android:excludeFromRecents="true" />
+        <activity android:name="org.zebra.VoiceInput" android:exported="false" android:theme="@style/ZebraClear"
+            android:label="@string/voice_name" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode" />
+        <activity android:name="org.zebra.BarSettings" android:exported="true" android:theme="@style/ZebraSettings"
+            android:label="@string/bar_name" android:taskAffinity="" android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

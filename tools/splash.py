@@ -1,10 +1,12 @@
-"""Заставка при запуске: вместо значка приложения Android сразу показывает появляющуюся зебру.
+"""Свои ресурсы «Зебры»: папка res (виджет поиска) и заставка.
+
+Заставка при запуске: вместо значка приложения Android сразу показывает появляющуюся зебру.
 
 Анимация и тема собираются aapt2 в отдельный пакет ресурсов 0x80, который дописывается
 к таблице основы: номера её собственных ресурсов при этом не меняются.
 """
 import re
-import struct
+import shutil
 import subprocess
 import zipfile
 
@@ -72,6 +74,13 @@ def drawable():
 </animated-vector>"""
 
 
+def icon():
+    """Зебра одним цветом для виджета."""
+    return ('<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" '
+            'android:viewportWidth="660" android:viewportHeight="660"><group android:translateX="-190.5" android:translateY="-188.3">'
+            f'<path android:fillColor="#FFFFFFFF" android:pathData="{zebra.FRONT}"/></group></vector>')
+
+
 STYLE = """<?xml version="1.0" encoding="utf-8"?>
 <resources><style name="ZebraLaunch" parent="@android:style/Theme">
 <item name="android:windowSplashScreenBackground">@android:color/black</item>
@@ -81,13 +90,14 @@ STYLE = """<?xml version="1.0" encoding="utf-8"?>
 
 
 def build(work, aapt2, android_jar, parent):
-    """Возвращает файлы, таблицу ресурсов и номер темы, которая наследует тему parent основы."""
+    """Возвращает файлы, таблицу ресурсов, номер темы (наследует тему parent основы) и манифест с компонентами."""
     res = work / "res"
-    for sub, name, text in (("drawable", "zebra_splash", drawable()), ("values", "styles", STYLE)):
+    shutil.copytree("res", res)
+    manifest = work / "AndroidManifest.xml"
+    shutil.move(res / "AndroidManifest.xml", manifest)
+    for sub, name, text in (("drawable", "zebra_splash", drawable()), ("drawable", "ic_zebra", icon()), ("values", "styles", STYLE)):
         (res / sub).mkdir(parents=True, exist_ok=True)
         (res / sub / f"{name}.xml").write_text(text, encoding="utf-8")
-    manifest = work / "AndroidManifest.xml"
-    manifest.write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.zebra.splash"/>')
 
     def run(*cmd):
         r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, errors="replace")
@@ -97,9 +107,11 @@ def build(work, aapt2, android_jar, parent):
 
     run(aapt2, "compile", "--dir", res, "-o", work / "res.zip")
     run(aapt2, "link", "-I", android_jar, "--manifest", manifest, "--package-id", hex(PACKAGE_ID), "--min-sdk-version", "31",
+        "--java", work / "java", "--custom-package", "org.zebra",
         "-o", work / "splash.apk", work / "res.zip")
     style = int(re.search(r"resource (0x\w+) style/ZebraLaunch", run(aapt2, "dump", "resources", work / "splash.apk"))[1], 16)
     with zipfile.ZipFile(work / "splash.apk") as z:
         table = z.read("resources.arsc")
         files = {n: z.read(n) for n in z.namelist() if n.startswith("res/")}
-    return files, restable.set_parent(table, style, parent), style
+        components = z.read("AndroidManifest.xml")
+    return files, restable.set_parent(table, style, parent), style, components

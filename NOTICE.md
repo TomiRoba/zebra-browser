@@ -6,6 +6,8 @@
 - **Chromium** © The Chromium Authors, BSD 3-Clause. https://chromium.googlesource.com/chromium/src/+/main/LICENSE
 - **uBlock Origin** 1.77.4 © Raymond Hill и участники, GPL-3.0, без изменений. Исходники: https://github.com/gorhill/uBlock/releases/tag/1.77.4
 - **I still don't care about cookies** 1.1.9 © OhMyGuus и сообщество, автор оригинала Daniel Kladnik, GPL-3.0. Изменён только `manifest.json`: добавлен `key`, убран `update_url`; удалена папка `_metadata`. Исходники: https://github.com/OhMyGuus/I-Still-Dont-Care-About-Cookies/releases/tag/v1.1.9
+- **tinyasr** © авторы tinyasr, GPL-3.0-or-later с [дополнительным разрешением](https://github.com/dkaraush/tinyasr/blob/8bdecc4d2bdd3eb53f3c7961372f8b102ea86dd0/LICENSE-EXCEPTION.md), без изменений: `libzebravoice.so` собран из него и `native/voice.c`. Модели речи приложение скачивает из того же репозитория. Исходники: https://github.com/dkaraush/tinyasr/tree/8bdecc4d2bdd3eb53f3c7961372f8b102ea86dd0. Текст GPL-3.0: https://www.gnu.org/licenses/gpl-3.0.html
+- **Silero VAD** (часть моделей tinyasr) © Silero Team, MIT. https://github.com/snakers4/silero-vad
 - **ZXing core** © ZXing authors, Apache-2.0. https://github.com/zxing/zxing
 
 Списки лицензий Chromium открываются в самом браузере: Настройки → О браузере.

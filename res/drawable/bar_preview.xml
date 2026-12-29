@@ -1,0 +1,6 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="320dp" android:height="52dp" android:drawable="@drawable/bar_back" />
+    <item android:width="34dp" android:height="34dp" android:gravity="start|center_vertical" android:start="12dp" android:drawable="@drawable/ic_zebra" />
+    <item android:width="24dp" android:height="24dp" android:gravity="end|center_vertical" android:end="62dp" android:drawable="@drawable/ic_voice" />
+    <item android:width="24dp" android:height="24dp" android:gravity="end|center_vertical" android:end="16dp" android:drawable="@drawable/ic_photo" />
+</layer-list>

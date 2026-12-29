@@ -22,9 +22,10 @@ import icon  # noqa: E402
 import leaf  # noqa: E402
 import restable  # noqa: E402
 import splash  # noqa: E402
+import voice  # noqa: E402
 import zebra  # noqa: E402
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 PACKAGE = "app.zebra.browser"
 REPO = "https://github.com/TomiRoba/zebra-browser"
 APK = "Zebra-arm64.apk"     # имя в релизе: по нему приложение скачивает обновление
@@ -43,6 +44,7 @@ if "--test" in sys.argv:
 else:
     APK_OUT = APK
 
+ADDRESS_BAR = "res/89H.xml"
 WORK, OUT, KEYS = Path("work"), Path("out"), Path("keys")
 SDK = Path(os.environ["ANDROID_HOME"])
 BT = SDK / "build-tools/36.0.0"
@@ -320,7 +322,7 @@ LOGO_DRAW = """    .locals 9
 def dex():
     apktool = "tools/apktool_3.0.3.jar"
     stamp = WORK / "dex.stamp"
-    want = hashlib.sha256(Path(__file__).read_bytes() + Path("tools/zebra.py").read_bytes()).hexdigest()
+    want = hashlib.sha256(Path(__file__).read_bytes() + Path("tools/zebra.py").read_bytes() + PACKAGE.encode()).hexdigest()
     built = WORK / "apk/build/apk"
     if not stamp.exists() or stamp.read_text() != want:
         run("java", "-Xmx6g", "-jar", apktool, "d", "-f", "-r", "-o", WORK / "apk", BASE)
@@ -337,6 +339,32 @@ def dex():
         patch_once(WORK / "apk/smali/aa9.smali", old + "/latest", latest)
         patch_once(WORK / "apk/smali/aa9.smali", old + "/tag/", latest + "?v=")
         logo_code(WORK / "apk/smali/y01.smali")
+        # Микрофон в браузере открывает своё распознавание (VoiceInput), а не приложение Google.
+        made = 'const-string v1, "android.speech.action.RECOGNIZE_SPEECH"\n'
+        call = "    invoke-direct {v0, v1}, Landroid/content/Intent;-><init>(Ljava/lang/String;)V\n"
+        mic = WORK / "apk/smali/xii.smali"
+        if made not in mic.read_text(encoding="utf-8"):
+            sys.exit("xii.smali: не нашёл голосовой ввод")
+        patch_once(mic, call, call + f"""    const-string v1, "{PACKAGE}"
+    const-string v2, "org.zebra.VoiceInput"
+    invoke-virtual {{v0, v1, v2}}, Landroid/content/Intent;->setClassName(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
+""")
+        # Bare прячет микрофон всегда; показываем его, пока открытая адресная строка пуста.
+        hide = "    invoke-virtual {p0, v5}, Lu39;->C0(Z)V\n"
+        patch_once(WORK / "apk/smali/u39.smali", hide, """    const/4 v1, 0x0
+    iget-boolean v2, p0, Lu39;->C0:Z
+    if-eqz v2, :zebra_mic
+    iget-object v2, p0, Lu39;->t0:Lp3i;
+    if-eqz v2, :zebra_mic
+    invoke-virtual {v2}, Lp3i;->b()Ljava/lang/String;
+    move-result-object v2
+    invoke-static {v2}, Landroid/text/TextUtils;->isEmpty(Ljava/lang/CharSequence;)Z
+    move-result v1
+    :zebra_mic
+    invoke-virtual {p0, v1}, Lu39;->C0(Z)V
+""")
+        have = "    sput-object p0, Lyii;->a:Ljava/lang/Boolean;\n"
+        patch_once(WORK / "apk/smali/yii.smali", have, "    sget-object p0, Ljava/lang/Boolean;->TRUE:Ljava/lang/Boolean;\n" + have)
         # Вместо моста Золотые Ворота рисуем Ташкент (src/org/zebra/Skyline.java).
         bridge = WORK / "apk/smali/org/chromium/chrome/browser/bare/BareGoldenGateView.smali"
         text, n = re.subn(r"(\.method public final onDraw\(Landroid/graphics/Canvas;\)V\n).*?(\.end method)",
@@ -362,7 +390,8 @@ def dex():
     boot = WORK / "boot"
     shutil.rmtree(boot, ignore_errors=True)
     boot.mkdir()
-    run("javac", "-encoding", "UTF-8", "--release", "11", "-cp", ANDROID_JAR, "-d", boot, *sorted(Path("src/org/zebra").glob("*.java")))
+    run("javac", "-encoding", "UTF-8", "--release", "11", "-cp", ANDROID_JAR, "-d", boot, *sorted(Path("src/org/zebra").glob("*.java")),
+        WORK / "splash/java/org/zebra/R.java")
     run("java", "-cp", BT / "lib/d8.jar", "com.android.tools.r8.D8", "--release", "--min-api", "29",
         "--lib", ANDROID_JAR, "--output", boot, *sorted((boot / "org/zebra").glob("*.class")))
     return {"classes.dex": (built / "classes.dex").read_bytes(),
@@ -450,10 +479,10 @@ def main():
     WORK.mkdir(exist_ok=True)
     OUT.mkdir(exist_ok=True)
     keys()
-    replace = {**dex(), **icons(), "assets/bare/ublock_origin.crx": UBLOCK.read_bytes()}
     shutil.rmtree(WORK / "splash", ignore_errors=True)
-    splash_files, splash_table, splash_theme = splash.build(WORK / "splash", BT / "aapt2.exe", ANDROID_JAR, MAIN_THEME)
-    extra = {"classes3.dex": replace.pop("classes3.dex"), **extensions(), **splash_files}
+    splash_files, splash_table, splash_theme, components = splash.build(WORK / "splash", BT / "aapt2.exe", ANDROID_JAR, MAIN_THEME)
+    replace = {**dex(), **icons(), "assets/bare/ublock_origin.crx": UBLOCK.read_bytes()}
+    extra = {"classes3.dex": replace.pop("classes3.dex"), **extensions(), **splash_files, **voice.build(WORK, SDK)}
     stats = {"manifest": 0, "strings": 0, "colors": 0, "pak": 0, "logo": 0}
     raw = WORK / "raw.apk"
     with zipfile.ZipFile(BASE) as src, zipfile.ZipFile(raw, "w") as dst:
@@ -466,7 +495,7 @@ def main():
                 data = src.read(info)
                 if name == "AndroidManifest.xml":
                     data, n = restable.edit_xml(restable.set_attrs(data, set_version), rename_package)
-                    data = launch_theme(data, splash_theme)
+                    data = restable.add_components(launch_theme(data, splash_theme), components)
                     stats["manifest"] += n
                 elif name == "resources.arsc":
                     data, n, c = restable.edit_table(data, rename, gray, MADE_IN)
@@ -476,6 +505,10 @@ def main():
                     stats["strings"] += n
                     stats["colors"] += c
                 elif name.startswith("res/") and data[:4] == b"\x03\0\x08\0":
+                    if "org.barebrowser".encode("utf-16-le") in data or b"org.barebrowser" in data:
+                        data = restable.edit_xml(data, rename_package)[0]    # ярлыки по долгому нажатию
+                    if name == ADDRESS_BAR:     # «Вставить» встаёт слева от микрофона, а не поверх него
+                        data = restable.swap_ref(data, 0x7F0101FE, 0x7F010836, 0x7F010893)
                     data, n = relogo(data)
                     stats["logo"] += n
                     data, c = restable.recolor_xml(data, gray)

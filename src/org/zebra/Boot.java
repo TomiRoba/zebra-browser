@@ -1,12 +1,17 @@
 package org.zebra;
 
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
+import android.graphics.drawable.Icon;
 import android.util.Log;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Collections;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.json.JSONObject;
@@ -23,6 +28,7 @@ public final class Boot {
         } catch (Exception e) {
             Log.e("Zebra", "preferences", e);
         }
+        new Thread(() -> shortcut(context)).start();
         try {
             File root = new File(context.getFilesDir(), "zebra_extensions");
             StringBuilder paths = new StringBuilder();
@@ -37,6 +43,18 @@ public final class Boot {
             // Браузер должен открыться, даже если расширения не распаковались.
             Log.e("Zebra", "extensions", e);
             return null;
+        }
+    }
+
+    /** По долгому нажатию на значок «Зебры» открываются настройки строки поиска. */
+    private static void shortcut(Context context) {
+        try {
+            Intent open = new Intent(context, BarSettings.class).setAction(Intent.ACTION_VIEW);
+            context.getSystemService(ShortcutManager.class).addDynamicShortcuts(Collections.singletonList(
+                    new ShortcutInfo.Builder(context, "zebra-bar").setShortLabel(context.getString(R.string.bar_shortcut))
+                            .setIcon(Icon.createWithResource(context, R.drawable.shortcut_bar)).setIntent(open).build()));
+        } catch (Exception e) {
+            Log.e("Zebra", "shortcut", e);
         }
     }
 

@@ -116,6 +116,26 @@ def set_attrs(data, choose):
     return bytes(out)
 
 
+def swap_ref(data, view, old, new):
+    """В элементе с id view заменяет ссылку old на new (имена атрибутов в основе стёрты, ищем по значению)."""
+    out, i, done = bytearray(data), 8, 0
+    while i < len(out):
+        kind, head, size = struct.unpack_from("<HHI", out, i)
+        if kind == 0x0102:
+            start, step, count = struct.unpack_from("<HHH", out, i + head + 8)
+            at = [i + head + start + k * step + 15 for k in range(count)]
+            values = [struct.unpack_from("<BI", out, a) for a in at]
+            if (REFERENCE, view) in values:
+                for a, v in zip(at, values):
+                    if v == (REFERENCE, old):
+                        struct.pack_into("<BI", out, a, REFERENCE, new)
+                        done += 1
+        i += size
+    if done != 1:
+        raise ValueError(f"ссылок {done} вместо одной")
+    return bytes(out)
+
+
 def recolor_xml(data, value):
     """Красит значения атрибутов в двоичном XML."""
     out, i, changed = bytearray(data), 8, 0
@@ -321,3 +341,67 @@ def rename_table(table, name):
         raise ValueError("слишком длинное имя пакета")
     rest[12:268] = raw.ljust(256, b"\0")
     return head + pool + bytes(rest)
+
+
+def _xml(data):
+    """Части двоичного XML: пул строк, id атрибутов, тело."""
+    size = struct.unpack_from("<I", data, 12)[0]
+    at = 8 + size
+    kind, head, length = struct.unpack_from("<HHI", data, at)
+    if kind != 0x0180:
+        raise ValueError("нет карты атрибутов")
+    return data[8:at], struct.unpack_from(f"<{(length - head) // 4}I", data, at + head), data[at:at + length], data[at + length:]
+
+
+def add_components(manifest, other):
+    """Дописывает содержимое <application> из манифеста other в конец <application> манифеста."""
+    pool, ids, id_chunk, body = _xml(manifest)
+    add_pool, add_ids, _, add = _xml(other)
+    names, add_names, fresh = pool_strings(pool), pool_strings(add_pool), []
+    plain = {s: i for i, s in reversed(list(enumerate(names))) if i >= len(ids)}
+
+    def index(i):
+        if i == 0xFFFFFFFF:
+            return i
+        if i < len(add_ids):                            # имя атрибута узнаём по его id
+            return ids.index(add_ids[i])
+        s = add_names[i]
+        if s not in plain:
+            plain[s] = len(names) + len(fresh)
+            fresh.append(s)
+        return plain[s]
+
+    def chunks(data):
+        i = 0
+        while i < len(data):
+            kind, _, size = struct.unpack_from("<HHI", data, i)
+            yield kind, i, size
+            i += size
+
+    extra, inside = bytearray(), False
+    for kind, i, size in chunks(add):
+        tag = add_names[struct.unpack_from("<I", add, i + 20)[0]] if kind in (0x0102, 0x0103) else None
+        if tag == "application":
+            inside = kind == 0x0102
+            continue
+        if not inside:
+            continue
+        c = bytearray(add[i:i + size])
+        for at in (12, 16, 20) if tag else ():
+            struct.pack_into("<I", c, at, index(struct.unpack_from("<I", c, at)[0]))
+        if kind == 0x0102:
+            start, step, count = struct.unpack_from("<HHH", c, 24)
+            for k in range(count):
+                at = 16 + start + k * step
+                for off in (0, 4, 8):
+                    struct.pack_into("<I", c, at + off, index(struct.unpack_from("<I", c, at + off)[0]))
+                if c[at + 15] == 3:
+                    struct.pack_into("<I", c, at + 16, index(struct.unpack_from("<I", c, at + 16)[0]))
+        elif kind != 0x0103:
+            raise ValueError(f"неожиданный узел {kind:#x}")
+        extra += c
+    end = [i for kind, i, _ in chunks(body) if kind == 0x0103 and names[struct.unpack_from("<I", body, i + 20)[0]] == "application"]
+    if len(end) != 1:
+        raise ValueError("не найден конец <application>")
+    out = _append(pool, fresh) + id_chunk + body[:end[0]] + bytes(extra) + body[end[0]:]
+    return struct.pack("<HHI", 3, 8, 8 + len(out)) + out

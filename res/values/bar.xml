@@ -1,0 +1,63 @@
+<resources>
+    <style name="ZebraBarButton">
+        <item name="android:layout_width">46dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:padding">11dp</item>
+        <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
+    </style>
+    <style name="ZebraClear" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+    <style name="ZebraSettings" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:colorAccent">#FFFFFF</item>
+        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:statusBarColor">#00000000</item>
+    </style>
+    <string name="bar_name">Zebra search bar</string>
+    <string name="bar_about">Search, voice, photo and your own buttons</string>
+    <string name="bar_hint">Search</string>
+    <string name="bar_open">Open Zebra</string>
+    <string name="bar_shortcut">Search bar</string>
+    <string name="bar_style">Style</string>
+    <string name="bar_styles">Glass|Black|White|Zebra|Outline</string>
+    <string name="bar_background">Background colour</string>
+    <string name="bar_ink">Icon and text colour</string>
+    <string name="bar_auto">Auto</string>
+    <string name="bar_custom">Own</string>
+    <string name="bar_opacity">Opacity</string>
+    <string name="bar_round">Rounding</string>
+    <string name="bar_height">Height</string>
+    <string name="bar_side">Side margins</string>
+    <string name="bar_stroke">Outline</string>
+    <string name="bar_icons">Icon size</string>
+    <string name="bar_stripes">Stripes on the background</string>
+    <string name="bar_logo">Icon on the left</string>
+    <string name="bar_logos">Zebra|Magnifier|None</string>
+    <string name="bar_text">Text</string>
+    <string name="bar_buttons">Buttons on the right</string>
+    <string name="bar_slot">Button %d</string>
+    <string name="bar_actions">None|Voice search|Photo search|Incognito|New tab|Own site…</string>
+    <string name="bar_site">Site address</string>
+    <string name="bar_colour">Colour, for example #1E88E5</string>
+    <string name="bar_wrong">Check the value: it isn’t valid</string>
+    <string name="bar_add">Add to home screen</string>
+    <string name="bar_add_manually">Your home screen can’t add it from here. Hold an empty spot on it, open Widgets and pick Zebra.</string>
+    <string name="bar_reset">Reset</string>
+    <string name="bar_no_photo">Photo search needs the Google app</string>
+    <string name="bar_say">Say what to find</string>
+    <string name="voice_name">Voice input</string>
+    <string name="voice_offline">Speech is recognised on the phone, no audio is sent anywhere. The language needs to be downloaded once.</string>
+    <string name="voice_download">Download %d MB</string>
+    <string name="voice_loading">Downloading the language</string>
+    <string name="voice_no_network">Download failed. Check the network and tap to retry</string>
+    <string name="voice_allow">Zebra needs the microphone to hear you</string>
+    <string name="voice_denied">The microphone is blocked. Tap to open settings</string>
+    <string name="voice_failed">Something went wrong. Tap to try again</string>
+    <string name="voice_silence">Didn’t catch that. Tap to try again</string>
+</resources>

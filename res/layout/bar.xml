@@ -1,0 +1,16 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/bar"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:theme="@android:style/Theme.DeviceDefault">
+    <ImageView android:id="@+id/back" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="fitXY" android:src="@drawable/bar_back" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical"
+        android:paddingStart="4dp" android:paddingEnd="4dp">
+        <ImageView android:id="@+id/logo" style="@style/ZebraBarButton" android:src="@drawable/ic_zebra" android:contentDescription="@string/bar_open" />
+        <TextView android:id="@+id/hint" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:gravity="center_vertical" android:maxLines="1" android:ellipsize="end" android:textSize="16sp" android:textColor="#FFFFFF"
+            android:paddingStart="8dp" android:paddingEnd="4dp" android:text="@string/bar_hint" />
+        <ImageView android:id="@+id/b0" style="@style/ZebraBarButton" android:src="@drawable/ic_voice" />
+        <ImageView android:id="@+id/b1" style="@style/ZebraBarButton" android:src="@drawable/ic_photo" />
+        <ImageView android:id="@+id/b2" style="@style/ZebraBarButton" android:visibility="gone" />
+        <ImageView android:id="@+id/b3" style="@style/ZebraBarButton" android:visibility="gone" />
+    </LinearLayout>
+</FrameLayout>
