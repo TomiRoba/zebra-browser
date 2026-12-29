@@ -32,8 +32,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
 
-/** Настройки строки поиска: сверху предпросмотр на обоях, снизу всё, что можно поменять. */
+/** Настройки строки поиска: сверху предпросмотр на обоях, снизу всё, что можно поменять. В конце время удержания зебры. */
 public final class BarSettings extends Activity {
     private static final int[] COLORS = {0xFF000000, 0xFF2B2B2B, 0xFF5A5560, 0xFFFFFFFF, 0xFFE53935, 0xFFFB8C00,
             0xFFFDD835, 0xFF43A047, 0xFF1E88E5, 0xFF8E24AA, 0xFFEC407A};
@@ -124,6 +125,10 @@ public final class BarSettings extends Activity {
             bar = Bar.load(this);
             changed(true);
         });
+        title(R.string.hold_title);
+        slider(R.string.hold_time, 2, 20, Hold.tenths(this), v -> getString(R.string.hold_value, v / 10f), v -> Hold.tenths(this, v));
+        TextView note = text(getString(R.string.hold_note), 14, MUTED);
+        list.addView(note);
         scroll.removeAllViews();
         scroll.addView(list);
         scroll.post(() -> {                             // после перестройки всё остаётся на своих местах
@@ -296,10 +301,14 @@ public final class BarSettings extends Activity {
     }
 
     private void slider(int name, int min, int max, int value, String unit, IntConsumer set) {
+        slider(name, min, max, value, v -> v + unit, set);
+    }
+
+    private void slider(int name, int min, int max, int value, IntFunction<String> show, IntConsumer set) {
         LinearLayout line = new LinearLayout(this);
         line.setPadding(0, px(14), 0, 0);
         line.addView(text(getString(name), 16, WHITE), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView number = text(value + unit, 16, MUTED);
+        TextView number = text(show.apply(value), 16, MUTED);
         line.addView(number);
         list.addView(line);
         SeekBar seek = new SeekBar(this);
@@ -312,7 +321,7 @@ public final class BarSettings extends Activity {
             public void onProgressChanged(SeekBar s, int now, boolean user) {
                 if (!user) return;
                 set.accept(now);
-                number.setText(now + unit);
+                number.setText(show.apply(now));
                 changed(false);
             }
 

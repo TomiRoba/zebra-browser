@@ -18,12 +18,13 @@ SIZE = 288              # dp, размер значка заставки в Andr
 SCALE = 0.1405 * zebra.LOGO_SCALE   # подобрано по телефону: как логотип, который потом рисует приложение
 NUDGE = (1.4, 0.9)      # dp, там же приложение рисует свой логотип
 EASE = '<pathInterpolator android:pathData="M 0 0 C 0.165 0.84 0.44 1 1 1"/>'
-DRAW, EARS, EYES, POP, BLINK = 700, 300, 620, 260, 1050     # как в Zebra.java
+# Как в Zebra.java, но вдвое быстрее и без моргания: Android держит заставку, пока анимация не кончится.
+DRAW, EARS, EYES, POP = 300, 120, 230, 130
 
 
-def _animator(prop, start, end, duration, delay=0, extra=""):
+def _animator(prop, start, end, duration, delay=0):
     return (f'<objectAnimator android:propertyName="{prop}" android:valueFrom="{start}" android:valueTo="{end}" '
-            f'android:valueType="floatType" android:duration="{duration}" android:startOffset="{delay}" {extra}>'
+            f'android:valueType="floatType" android:duration="{duration}" android:startOffset="{delay}">'
             f'<aapt:attr name="android:interpolator">{EASE}</aapt:attr></objectAnimator>')
 
 
@@ -50,18 +51,17 @@ def drawable():
         shapes.append(f'<group android:name="ear{i}" android:translateX="{x}" android:translateY="{y}" android:pivotY="{b}" '
                       f'android:rotation="{turn}" android:scaleX="0" android:scaleY="0">'
                       f'<path android:fillColor="{white}" android:pathData="{_circle(0, 0, a, b)}"/></group>')
-        delay = EARS + 80 * i
+        delay = EARS + 40 * i
         targets.append(_target(f"ear{i}", _animator("scaleX", 0, 1, POP, delay), _animator("scaleY", 0, 1, POP, delay)))
     for i, points in enumerate(zebra.STRIPES):
         shapes.append(_line(f"stripe{i}", points, zebra.STRIPE, black))
-        targets.append(_target(f"stripe{i}", _animator("trimPathEnd", 0, 1, POP, EYES + 60 * i)))
+        targets.append(_target(f"stripe{i}", _animator("trimPathEnd", 0, 1, POP, EYES + 30 * i)))
     e = zebra.EYE
     for i, (x, y) in enumerate(zebra.EYES):
         shapes.append(f'<group android:name="eye{i}" android:pivotX="{x}" android:pivotY="{y}" android:scaleX="0">'
                       f'<path android:fillColor="{black}" android:pathData="{_circle(x, y, e, e)}"/>'
                       f'<path android:fillColor="{white}" android:pathData="{_circle(x + e * 0.32, y - e * 0.35, e * 0.32, e * 0.32)}"/></group>')
-        targets.append(_target(f"eye{i}", _animator("scaleX", 0, 1, POP, EYES), _animator(
-            "scaleY", 1, 0.1, 130, BLINK, 'android:repeatCount="1" android:repeatMode="reverse"')))
+        targets.append(_target(f"eye{i}", _animator("scaleX", 0, 1, POP, EYES)))
     shift = [SIZE / 2 + n - c * SCALE for c, n in zip(zebra.CENTER, NUDGE)]
     return f"""<?xml version="1.0" encoding="utf-8"?>
 <animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
@@ -85,7 +85,7 @@ STYLE = """<?xml version="1.0" encoding="utf-8"?>
 <resources><style name="ZebraLaunch" parent="@android:style/Theme">
 <item name="android:windowSplashScreenBackground">@android:color/black</item>
 <item name="android:windowSplashScreenAnimatedIcon">@drawable/zebra_splash</item>
-<item name="android:windowSplashScreenAnimationDuration">1000</item>
+<item name="android:windowSplashScreenAnimationDuration">420</item>
 </style></resources>"""
 
 

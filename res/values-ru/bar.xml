@@ -42,6 +42,10 @@
     <string name="voice_silence">Не расслышала. Нажмите, чтобы повторить</string>
     <string name="slot_none">Убрать кнопку</string>
     <string name="slot_removed">Кнопка убрана. Чтобы вернуть, удерживайте пустое место.</string>
-    <string name="menu_widget">Виджет поиска</string>
+    <string name="menu_widget">Виджет и инкогнито</string>
+    <string name="hold_title">Инкогнито удержанием зебры</string>
+    <string name="hold_time">Сколько держать</string>
+    <string name="hold_value">%.1f с</string>
+    <string name="hold_note">Удерживайте зебру на новой вкладке, и откроется инкогнито.</string>
     <string name="menu_edit">Настроить меню</string>
 </resources>

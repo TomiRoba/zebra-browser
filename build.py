@@ -25,7 +25,7 @@ import splash  # noqa: E402
 import voice  # noqa: E402
 import zebra  # noqa: E402
 
-VERSION = "1.4.1"
+VERSION = "1.5.0"
 PACKAGE = "app.zebra.browser"
 REPO = "https://github.com/TomiRoba/zebra-browser"
 APK = "Zebra-arm64.apk"     # имя в релизе: по нему приложение скачивает обновление
@@ -429,6 +429,42 @@ def menu():
                    code + "    invoke-static {v2, v1}, Lorg/zebra/Slots;->handles(Landroid/widget/ListView;Z)V\n")
 
 
+def startup():
+    """
+    Экран «Открытие вашей страницы» ждёт, пока загрузится сайт, хотя браузер уже готов.
+    Выключаем его; в настройках внешнего вида он остаётся.
+    """
+    read = "Lorg/chromium/base/shared_preferences/SharedPreferencesManager;->readBoolean(Ljava/lang/String;Z)Z\n"
+    base = WORK / "apk/smali/org/chromium/chrome/browser"
+    main = tight(base / "ChromeTabbedActivity.smali")
+    for out, key, yes in (("v1", "v3", "v4"), ("v2", "v4", "v15")):
+        name = f'    const-string {key}, "Bare.StartupProgress"\n'
+        call = f"    invoke-virtual {{{out}, {key}, {yes}}}, {read}    move-result {out}\n"
+        # Дальше код основы ждёт в этом регистре единицу, поэтому возвращаем её.
+        patch_once(main, name + f"    const/4 {yes}, 0x1\n" + call,
+                   name + f"    const/4 {yes}, 0x0\n" + call + f"    const/4 {yes}, 0x1\n")
+    # Основа просит отдать ей заставку и убирает её, лишь когда освободится, через секунду. Пусть убирает Android.
+    patch_once(main, "    invoke-static {v1, v2}, Le3;->w(Landroid/window/SplashScreen;Leb3;)V\n", "")
+    # Первое чтение темы при запуске основа принимает за её смену и на полторы секунды
+    # закрывает готовое окно накладкой с логотипом. Накладка нужна, только если тема уже была известна.
+    known = "    invoke-static {v0}, Ljava/lang/Boolean;->valueOf(Z)Ljava/lang/Boolean;\n    move-result-object v0\n" \
+            "    iput-object v0, p0, Le67;->r:Ljava/lang/Boolean;\n"
+    mark = "    invoke-static {}, Landroid/os/SystemClock;->elapsedRealtime()J\n    move-result-wide v2\n" \
+           "    sput-wide v2, Lb4h;->a:J\n"
+    night = tight(WORK / "apk/smali/e67.smali")
+    patch_once(night, known, "    iget-object v6, p0, Le67;->r:Ljava/lang/Boolean;\n" + known)
+    patch_once(night, mark, "    if-eqz v6, :zebra_first\n" + mark + "    :zebra_first\n")
+    old = f"    const/4 v0, 0x1\n    invoke-virtual {{p1, p2, v0}}, {read}    move-result p1\n"
+    patch_once(tight(base / "bare/settings/BareLookAndFeelSettingsFragment.smali"), old,
+               f"""    const-string v0, "Bare.StartupProgress"
+    invoke-virtual {{v0, p2}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    xor-int/lit8 v0, v0, 0x1
+    invoke-virtual {{p1, p2, v0}}, {read}    move-result p1
+    const/4 v0, 0x1
+""")
+
+
 def dex():
     apktool = "tools/apktool_3.0.3.jar"
     stamp = WORK / "dex.stamp"
@@ -482,6 +518,7 @@ def dex():
         show = f"    invoke-virtual {{p0, v0, p1}}, {bar}->D(Landroid/view/View;Z)V\n"
         patch_once(tight(WORK / "apk/smali/u39.smali"), mic_view + show, mic_view + show
                    + "    invoke-static {v0}, Lorg/zebra/Slots;->mic(Landroid/view/View;)V\n")
+        startup()
         # Касания свёрнутой строки панель забирает себе (листание вкладок); микрофон ей не отдаём.
         bar_id = """    const p0, 0x7f0107f8
     invoke-virtual {v0, p0}, Landroid/view/View;->findViewById(I)Landroid/view/View;

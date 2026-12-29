@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Matrix;
@@ -21,12 +22,12 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 
 /**
- * Секунда удержания зебры на новой вкладке открывает инкогнито. Пока палец на месте, вокруг
+ * Удержание зебры на новой вкладке открывает инкогнито; сколько держать, решает человек. Пока палец на месте, вокруг
  * замыкается кольцо, а зебра надевает очки и шляпу; если отпустить раньше, всё отыгрывается назад.
  * Рисуется поверх всего окна: сам логотип обрезал бы кольцо по своим краям.
  */
 final class Hold extends Drawable implements View.OnTouchListener, Runnable {
-    private static final long FULL = 1000, BACK = 280, REVEAL = 380, STAY = 380, FADE = 260;
+    private static final long BACK = 280, REVEAL = 380, STAY = 380, FADE = 260;
     private static final int COVER = 0xFF131313;
     private static final int IDLE = 0, HOLDING = 1, RETURNING = 2, OPENING = 3;
 
@@ -36,6 +37,7 @@ final class Hold extends Drawable implements View.OnTouchListener, Runnable {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG);
     private ViewGroup root;
     private int state = IDLE, ticks;
+    private long full;
     private long since;
     private float part, from, downX, downY;
     private boolean opened;
@@ -44,6 +46,19 @@ final class Hold extends Drawable implements View.OnTouchListener, Runnable {
         this.view = view;
         line.setStyle(Paint.Style.STROKE);
         line.setStrokeCap(Paint.Cap.ROUND);
+    }
+
+    /** Время удержания в десятых долях секунды. */
+    static int tenths(Context c) {
+        return prefs(c).getInt("hold", 4);
+    }
+
+    static void tenths(Context c, int value) {
+        prefs(c).edit().putInt("hold", value).apply();
+    }
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences("zebra", Context.MODE_PRIVATE);
     }
 
     /** Вызывается при каждом рисовании логотипа; отвечает, рисует ли его сейчас удержание. */
@@ -103,8 +118,9 @@ final class Hold extends Drawable implements View.OnTouchListener, Runnable {
         }
         ticks = 0;
         opened = false;
+        full = 100L * tenths(view.getContext());
         // Если предыдущее удержание ещё отыгрывается, продолжаем с того же места.
-        go(HOLDING, SystemClock.uptimeMillis() - (long) (part * FULL));
+        go(HOLDING, SystemClock.uptimeMillis() - (long) (part * full));
     }
 
     private void release() {
@@ -130,8 +146,8 @@ final class Hold extends Drawable implements View.OnTouchListener, Runnable {
             return;
         }
         if (state == HOLDING) {
-            part = Math.min(1, time / (float) FULL);
-            if ((int) (part * 4) > ticks && part < 1) {
+            part = Math.min(1, time / (float) full);
+            if (time / 250 > ticks && part < 1) {
                 ticks++;
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             }

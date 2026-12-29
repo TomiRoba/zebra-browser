@@ -62,7 +62,11 @@
     <string name="voice_silence">Didn’t catch that. Tap to try again</string>
     <string name="slot_none">No button</string>
     <string name="slot_removed">Button removed. To bring it back, touch and hold the empty spot.</string>
-    <string name="menu_widget">Search widget</string>
+    <string name="menu_widget">Widget and incognito</string>
+    <string name="hold_title">Incognito by holding the zebra</string>
+    <string name="hold_time">How long to hold</string>
+    <string name="hold_value">%.1f s</string>
+    <string name="hold_note">Hold the zebra on the new tab page to open incognito.</string>
     <string name="menu_edit">Customize menu</string>
     <item type="id" name="zebra_hold" />
     <item type="id" name="zebra_padding" />

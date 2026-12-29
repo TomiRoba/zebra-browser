@@ -27,8 +27,10 @@ public final class BarAction extends Activity {
                     startActivityForResult(new Intent(this, VoiceInput.class), SPEECH);
                     return;
                 case Bar.PHOTO:
-                    startActivity(new Intent().setClassName("com.google.android.googlequicksearchbox",
-                            "com.google.android.apps.search.lens.LensExportedActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    // Официальная ссылка Google на Lens. Сам экран камеры посторонним открывать нельзя:
+                    // приложение Google от этого падает.
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://search.google/ways-to-search/lens/try"))
+                            .setPackage("com.google.android.googlequicksearchbox").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     break;
                 case Bar.INCOGNITO:
                     shortcut("chromium.shortcut.action.OPEN_NEW_INCOGNITO_TAB");
