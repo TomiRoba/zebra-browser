@@ -42,5 +42,6 @@
     <string name="voice_silence">Не расслышала. Нажмите, чтобы повторить</string>
     <string name="slot_none">Убрать кнопку</string>
     <string name="slot_removed">Кнопка убрана. Чтобы вернуть, удерживайте пустое место.</string>
+    <string name="menu_widget">Виджет поиска</string>
     <string name="menu_edit">Настроить меню</string>
 </resources>

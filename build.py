@@ -25,7 +25,7 @@ import splash  # noqa: E402
 import voice  # noqa: E402
 import zebra  # noqa: E402
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 PACKAGE = "app.zebra.browser"
 REPO = "https://github.com/TomiRoba/zebra-browser"
 APK = "Zebra-arm64.apk"     # имя в релизе: по нему приложение скачивает обновление
@@ -387,6 +387,34 @@ def menu():
     if n != 1:
         sys.exit("подсказка меню не найдена")
     path.write_text(text, encoding="utf-8", newline="\n")
+    # Настройки строки поиска для главного экрана: обычный пункт, его можно скрыть и переставить.
+    # Номер и имя берём у пункта ai_mode, которого в этой сборке не бывает.
+    start = "    move-object/from16 v9, p2\n"
+    patch_once(path, start, start + """    const v2, 0x7f0106ad
+    sget v3, Lorg/zebra/Slots;->sWidgetName:I
+    sget v4, Lorg/zebra/Slots;->sWidgetIcon:I
+    const/4 v5, 0x0
+    invoke-static/range {v0 .. v5}, Lr60;->l(Landroid/content/Context;Lo60;IIIZ)Lorg/chromium/ui/modelutil/PropertyModel;
+    move-result-object v1
+    const/4 v2, 0x1
+    invoke-static {v1, v2}, Lr60;->o(Lorg/chromium/ui/modelutil/PropertyModel;Z)Li99;
+    move-result-object v1
+    invoke-virtual {v9, v1}, Lqy8;->H(Ljava/lang/Object;)V
+    move-object/from16 v1, p1
+""")
+    passwords = "    const v8, 0x7f0101fc\n    if-ne v0, v8, :cond_7\n"
+    patch_once(tight(WORK / "apk/smali/e23.smali"), passwords, f"""    const v8, 0x7f0106ad
+    if-ne v0, v8, :zebra_widget
+    new-instance v0, Landroid/content/Intent;
+    const-string v1, "android.appwidget.action.APPWIDGET_CONFIGURE"
+    invoke-direct {{v0, v1}}, Landroid/content/Intent;-><init>(Ljava/lang/String;)V
+    const-string v1, "{PACKAGE}"
+    const-string v8, "org.zebra.BarSettings"
+    invoke-virtual {{v0, v1, v8}}, Landroid/content/Intent;->setClassName(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
+    invoke-virtual {{v2, v0}}, Landroid/content/Context;->startActivity(Landroid/content/Intent;)V
+    goto/16 :goto_16
+    :zebra_widget
+""" + passwords)
     # Два вида меню, в каждом свой рисовальщик ручек «≡»: названия не должны под них заезжать.
     for name, code in (("s50", """    invoke-virtual {v0}, Lt50;->b()Z
     move-result v1
@@ -432,11 +460,9 @@ def dex():
     const-string v2, "org.zebra.VoiceInput"
     invoke-virtual {{v0, v1, v2}}, Landroid/content/Intent;->setClassName(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
 """)
-        # Bare прячет микрофон всегда; показываем его, пока открытая адресная строка пуста.
+        # Bare прячет микрофон всегда; показываем его всегда, пока адресная строка пуста.
         hide = "    invoke-virtual {p0, v5}, Lu39;->C0(Z)V\n"
         patch_once(WORK / "apk/smali/u39.smali", hide, """    const/4 v1, 0x0
-    iget-boolean v2, p0, Lu39;->C0:Z
-    if-eqz v2, :zebra_mic
     iget-object v2, p0, Lu39;->t0:Lp3i;
     if-eqz v2, :zebra_mic
     invoke-virtual {v2}, Lp3i;->b()Ljava/lang/String;
@@ -446,6 +472,35 @@ def dex():
     :zebra_mic
     invoke-virtual {p0, v1}, Lu39;->C0(Z)V
 """)
+        # В свёрнутой строке основа прячет все кнопки разом; микрофон оставляем.
+        bar = "Lorg/chromium/chrome/browser/omnibox/LocationBarLayout;"
+        shown = f"    iget-boolean p2, p0, {bar}->k0:Z\n    if-eqz p2, :cond_0\n"
+        patch_once(tight(WORK / "apk/smali/org/chromium/chrome/browser/omnibox/LocationBarLayout.smali"), shown,
+                   f"    iget-object p2, p0, {bar}->G:Landroid/widget/ImageButton;\n    if-eq p1, p2, :zebra_mic\n"
+                   + shown + "    :zebra_mic\n")
+        mic_view = f"    iget-object v0, p0, {bar}->G:Landroid/widget/ImageButton;\n"
+        show = f"    invoke-virtual {{p0, v0, p1}}, {bar}->D(Landroid/view/View;Z)V\n"
+        patch_once(tight(WORK / "apk/smali/u39.smali"), mic_view + show, mic_view + show
+                   + "    invoke-static {v0}, Lorg/zebra/Slots;->mic(Landroid/view/View;)V\n")
+        # Касания свёрнутой строки панель забирает себе (листание вкладок); микрофон ей не отдаём.
+        bar_id = """    const p0, 0x7f0107f8
+    invoke-virtual {v0, p0}, Landroid/view/View;->findViewById(I)Landroid/view/View;
+    move-result-object p0
+    if-eqz p0, :cond_3
+    invoke-virtual {v4, p0, v5, v6}, Lhg;->o(Landroid/view/View;FF)Z
+"""
+        patch_once(tight(WORK / "apk/smali/hg.smali"), bar_id, """    const p0, 0x7f010893
+    invoke-virtual {v0, p0}, Landroid/view/View;->findViewById(I)Landroid/view/View;
+    move-result-object p0
+    if-eqz p0, :zebra_bar
+    invoke-virtual {p0}, Landroid/view/View;->getVisibility()I
+    move-result v1
+    if-nez v1, :zebra_bar
+    invoke-virtual {v4, p0, v5, v6}, Lhg;->o(Landroid/view/View;FF)Z
+    move-result p0
+    if-nez p0, :cond_4
+    :zebra_bar
+""" + bar_id)
         have = "    sput-object p0, Lyii;->a:Ljava/lang/Boolean;\n"
         patch_once(WORK / "apk/smali/yii.smali", have, "    sget-object p0, Ljava/lang/Boolean;->TRUE:Ljava/lang/Boolean;\n" + have)
         # Вместо моста Золотые Ворота рисуем Ташкент (src/org/zebra/Skyline.java).

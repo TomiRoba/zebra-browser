@@ -62,7 +62,9 @@
     <string name="voice_silence">Didn’t catch that. Tap to try again</string>
     <string name="slot_none">No button</string>
     <string name="slot_removed">Button removed. To bring it back, touch and hold the empty spot.</string>
+    <string name="menu_widget">Search widget</string>
     <string name="menu_edit">Customize menu</string>
     <item type="id" name="zebra_hold" />
     <item type="id" name="zebra_padding" />
+    <item type="id" name="zebra_shown" />
 </resources>

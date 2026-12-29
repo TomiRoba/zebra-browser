@@ -21,12 +21,12 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 
 /**
- * Две секунды удержания зебры на новой вкладке открывают инкогнито. Пока палец на месте, вокруг
+ * Секунда удержания зебры на новой вкладке открывает инкогнито. Пока палец на месте, вокруг
  * замыкается кольцо, а зебра надевает очки и шляпу; если отпустить раньше, всё отыгрывается назад.
  * Рисуется поверх всего окна: сам логотип обрезал бы кольцо по своим краям.
  */
 final class Hold extends Drawable implements View.OnTouchListener, Runnable {
-    private static final long FULL = 2000, BACK = 280, REVEAL = 380, STAY = 380, FADE = 260;
+    private static final long FULL = 1000, BACK = 280, REVEAL = 380, STAY = 380, FADE = 260;
     private static final int COVER = 0xFF131313;
     private static final int IDLE = 0, HOLDING = 1, RETURNING = 2, OPENING = 3;
 

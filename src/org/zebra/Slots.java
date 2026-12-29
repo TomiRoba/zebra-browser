@@ -16,12 +16,23 @@ public final class Slots {
     // Номера своих ресурсов меняются от сборки к сборке, поэтому код основы берёт их отсюда.
     public static int sNoneName = R.string.slot_none, sNoneIcon = R.drawable.ic_none;
     public static int sMenuName = R.string.menu_edit, sMenuIcon = R.drawable.ic_tune;
+    public static int sWidgetName = R.string.menu_widget, sWidgetIcon = R.drawable.ic_widget;
 
     private Slots() {}
 
     /** Кнопку выбрали; пустое место ничем не выдаёт себя, поэтому подсказываем, как её вернуть. */
     public static void chosen(Context context, int choice) {
         if (choice == NONE) Toast.makeText(context, R.string.slot_removed, Toast.LENGTH_LONG).show();
+    }
+
+    /**
+     * Микрофон в строке поиска показали или спрятали. Основа делает это посреди разметки, и её
+     * просьба пересчитать места теряется, поэтому просим ещё раз, когда разметка закончится.
+     */
+    public static void mic(View mic) {
+        if (mic == null || Integer.valueOf(mic.getVisibility()).equals(mic.getTag(R.id.zebra_shown))) return;
+        mic.setTag(R.id.zebra_shown, mic.getVisibility());
+        mic.post(mic::requestLayout);
     }
 
     /**
