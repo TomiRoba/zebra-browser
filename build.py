@@ -1,0 +1,466 @@
+"""Собирает «Зебру» из готового APK Bare Browser.  Запуск: python build.py"""
+import base64
+import hashlib
+import io
+import json
+import os
+import re
+import secrets
+import shutil
+import struct
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+os.chdir(ROOT)
+sys.path.insert(0, str(ROOT / "tools"))
+sys.stdout.reconfigure(encoding="utf-8")
+sys.stderr.reconfigure(encoding="utf-8")
+import icon  # noqa: E402
+import leaf  # noqa: E402
+import restable  # noqa: E402
+
+VERSION = "1.0.0"
+PACKAGE = "app.zebra.browser"
+REPO = "https://github.com/TomiRoba/zebra-browser"
+APK = "Zebra-arm64.apk"     # имя в релизе: по нему приложение скачивает обновление
+BASE = Path("base/Bare-2.3.0-arm64-v8a.apk")
+BASE_SHA = "d4c85c667ad76bb744a277ebf2becc99443c8b35aea4ede73d5bfa2731db31f2"
+UBLOCK = Path("base/uBlock0_1.77.4.chromium.crx")
+UBLOCK_SHA = "a61935b3d43bb6cae673aadb1f3ed25a26b6dcfa2b875d7b2fc97d8dafe2c807"
+COOKIES = Path("base/cookies-1.1.9.crx")
+COOKIES_SHA = "46b6cdc30343dd297c6d34d9179c5e1cc1ee404c8e63b154def158e13010c37d"
+UBLOCK_OLD, UBLOCK_NEW = b"1.75.0", b"1.77.4"
+
+# python build.py --test собирает отдельное приложение, которое ставится рядом с основным.
+if "--test" in sys.argv:
+    # Старая версия, чтобы на ней проверять обновление до последнего релиза.
+    PACKAGE, APK_OUT, VERSION = PACKAGE + ".test", "Zebra-test.apk", "0.9.0"
+else:
+    APK_OUT = APK
+
+WORK, OUT, KEYS = Path("work"), Path("out"), Path("keys")
+SDK = Path(os.environ["ANDROID_HOME"])
+BT = SDK / "build-tools/36.0.0"
+ANDROID_JAR = SDK / "platforms/android-36/android.jar"
+
+
+def run(*cmd, **kw):
+    r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, errors="replace", **kw)
+    if r.returncode:
+        sys.exit(f"Ошибка: {Path(str(cmd[0])).name}\n{r.stdout[-3000:]}\n{r.stderr[-3000:]}")
+    return r.stdout
+
+
+def check(path, sha):
+    if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
+        sys.exit(f"{path}: хеш не совпал, файл повреждён или подменён")
+
+
+# --- строки -----------------------------------------------------------------
+NAME = re.compile(r"(?<![A-Za-z0-9_./-])Bare(?![A-Za-z0-9_])")
+
+
+def rename(text):
+    if text == "Bare":
+        return "Зебра"
+    if text == "Bare is built on Chromium.":
+        return "Zebra is built on Bare Browser and Chromium."
+    return NAME.sub("Zebra", text)
+
+
+def rename_package(text):
+    if text == "2.3.0":
+        return VERSION
+    # Имён может быть несколько через «;». Действия push зашиты и в коде, их не трогаем.
+    return re.sub(r"(?<![\w.])org\.barebrowser(?!\.push\.)(?![\w])", PACKAGE, text)
+
+
+# --- цвета ------------------------------------------------------------------
+def tone(l):
+    """Серый с заданной светлотой L* (0-100)."""
+    y = ((l + 16) / 116) ** 3 if l > 8 else l / 903.3
+    v = 12.92 * y if y <= 0.0031308 else 1.055 * y ** (1 / 2.4) - 0.055
+    return round(max(0, min(1, v)) * 255)
+
+
+# роль: (светлая тема, тёмная тема)
+ROLES = {
+    "primary": (8, 96), "on_primary": (100, 8), "primary_container": (88, 26), "on_primary_container": (8, 94),
+    "secondary": (20, 88), "on_secondary": (100, 10), "secondary_container": (90, 22), "on_secondary_container": (8, 94),
+    "tertiary": (20, 88), "on_tertiary": (100, 10), "tertiary_container": (90, 22), "on_tertiary_container": (8, 94),
+    "error": (25, 85), "on_error": (100, 10), "error_container": (88, 28), "on_error_container": (8, 94),
+    "background": (100, 0), "on_background": (6, 95), "surface": (100, 0), "on_surface": (6, 95),
+    "surface_variant": (92, 22), "on_surface_variant": (28, 80), "surface_tint": (8, 96),
+    "surface_bright": (100, 20), "surface_dim": (88, 0), "surface_container_lowest": (100, 0),
+    "surface_container_low": (97, 6), "surface_container": (95, 9), "surface_container_high": (93, 13),
+    "surface_container_highest": (90, 18), "outline": (45, 60), "outline_variant": (82, 28),
+    "inverse_surface": (18, 92), "inverse_on_surface": (96, 12), "inverse_primary": (90, 20),
+}
+
+
+def version_code():
+    major, minor, patch = map(int, VERSION.split("."))
+    return 802100000 + major * 10000 + minor * 100 + patch
+
+
+def set_version(attrs, _):
+    return {"versionCode": (0x10, version_code())} if "versionCode" in attrs else {}
+
+
+# --- логотип ----------------------------------------------------------------
+BLACK, WHITE, CLEAR = (0x1C, 0xFF000000), (0x1C, 0xFFFFFFFF), (0x1C, 0)
+OLD_BACK, OLD_FRONT, OLD_LETTER = "M 235.0 840.7 C 199.5", "M 235.0 840.7 C 255.8", "M778 -24C1055"
+LETTERS = (OLD_LETTER, "M410 -19C545", "M86 0H486V506", "M607 -24C885")
+
+
+
+def made_in(english):
+    """Подпись про Сан-Франциско относится к Bare: «Зебра» сделана в Ташкенте."""
+    return lambda text: text.replace("Сан-Франциско", "Ташкенте") if "Франциско" in text else english
+
+
+MADE_IN = {0x7F14079A: made_in("Made with ❤️ in Tashkent"), 0x7F1409E6: made_in("in Tashkent"),
+           0x7F1409E9: made_in("Made with love in Tashkent")}
+
+
+def relogo(data):
+    """Меняет логотип Bare на листок «Зебры», если он есть в этом векторе."""
+    if OLD_BACK.encode("utf-16-le") not in data and OLD_BACK.encode() not in data and \
+            OLD_FRONT.encode("utf-16-le") not in data and OLD_FRONT.encode() not in data and \
+            OLD_LETTER.encode("utf-16-le") not in data and OLD_LETTER.encode() not in data:
+        return data, 0
+    mono = []
+
+    def paint(attrs, names):
+        if "pathData" not in attrs or "fillColor" not in attrs:
+            return {}
+        path = names[attrs["pathData"][1]]
+        if path.startswith((OLD_BACK, OLD_FRONT)):
+            if attrs["fillColor"][0] != restable.REFERENCE:     # одноцветный значок
+                mono.append(1)
+                return {}
+            return {"fillColor": BLACK if path.startswith(OLD_BACK) else WHITE}
+        if path.startswith(LETTERS):
+            return {"fillColor": CLEAR, "strokeWidth": (0x04, struct.unpack("<I", struct.pack("<f", 190))[0])}
+        return {}
+
+    def path(text):
+        if text.startswith(OLD_BACK):
+            return "M 0 0" if mono else leaf.BACK
+        if text.startswith(OLD_FRONT):
+            return leaf.FRONT
+        if text.startswith(OLD_LETTER):
+            return leaf.WORD
+        return "M 0 0" if text.startswith(LETTERS) else text
+
+    data = restable.set_attrs(data, paint)
+    return restable.edit_xml(data, path)[0], 1
+
+
+def system_colors():
+    """Системные цвета зависят от обоев: заменяем их фиксированными серыми."""
+    table = {}
+    for line in Path("tools/system_colors.txt").read_text().splitlines():
+        name, rid = line.split()
+        name = name.removeprefix("system_")
+        if m := re.fullmatch(r"(accent|neutral)[123]_(\d+)|error_(\d+)", name):
+            l = 100 - int(m[2] or m[3]) / 10
+            if m[1] == "accent":            # акценты уводим к чёрному и белому
+                l = l * 0.35 if l < 50 else (96 if 75 <= l <= 85 else l)
+        elif m := re.fullmatch(r"(.+)_(light|dark)", name):
+            if m[1] not in ROLES:
+                continue
+            l = ROLES[m[1]][m[2] == "dark"]
+        elif name.endswith(("_fixed", "_fixed_dim", "_fixed_variant")):
+            l = {"fixed": 90, "dim": 80, "variant": 30}[name.rsplit("_", 1)[1]]
+            if name.startswith("on_") and name.endswith("_fixed"):
+                l = 10
+        else:
+            continue
+        table[int(rid)] = 0xFF000000 | tone(l) * 0x010101
+    return table
+
+
+SYSTEM = system_colors()
+
+
+def gray(kind, data):
+    if kind == restable.REFERENCE:
+        return (0x1C, SYSTEM[data]) if data in SYSTEM else None
+    if kind not in restable.COLOR_TYPES:
+        return None
+    r, g, b = data >> 16 & 255, data >> 8 & 255, data & 255
+    if r == g == b:
+        return None
+    v = round(0.299 * r + 0.587 * g + 0.114 * b)
+    return 0x1C, data & 0xFF000000 | v * 0x010101
+
+
+# --- расширения -------------------------------------------------------------
+def crx_parts(blob):
+    """Возвращает zip и открытый ключ, от которого посчитан id расширения."""
+    def varint(b, i):
+        n = shift = 0
+        while True:
+            c = b[i]
+            i, n, shift = i + 1, n | (c & 127) << shift, shift + 7
+            if c < 128:
+                return n, i
+
+    def fields(b):
+        i = 0
+        while i < len(b):
+            tag, i = varint(b, i)
+            size, i = varint(b, i)
+            yield tag >> 3, b[i:i + size]
+            i += size
+
+    size = struct.unpack_from("<I", blob, 8)[0]
+    top = list(fields(blob[12:12 + size]))
+    cid = dict(fields(next(v for k, v in top if k == 10000)))[1]
+    keys = [dict(fields(v))[1] for k, v in top if k in (2, 3)]
+    return blob[12 + size:], next(k for k in keys if hashlib.sha256(k).digest()[:16] == cid)
+
+
+def pack(files):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name in sorted(files):
+            z.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), files[name], zipfile.ZIP_DEFLATED)
+    return buf.getvalue()
+
+
+def with_key(files, key):
+    manifest = json.loads(files["manifest.json"])
+    manifest["key"] = base64.b64encode(key).decode()    # постоянный id
+    manifest.pop("update_url", None)
+    files["manifest.json"] = json.dumps(manifest, ensure_ascii=False, indent=2).encode()
+    return files
+
+
+def png(im, size=None):
+    buf = io.BytesIO()
+    (im.resize((size, size), icon.Image.LANCZOS) if size else im).save(buf, "PNG", optimize=True)
+    return buf.getvalue()
+
+
+def extensions():
+    blob, key = crx_parts(COOKIES.read_bytes())
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        cookies = {n: z.read(n) for n in z.namelist() if not n.endswith("/") and not n.startswith("_metadata/")}
+    src = Path("extension/lastik")
+    lastik = {p.name: p.read_bytes() for p in src.iterdir()}
+    lastik.update({f"icon{s}.png": png(icon.eraser(s)) for s in (16, 32, 48, 128)})
+    pub = subprocess.run(["openssl", "rsa", "-in", str(KEYS / "lastik.pem"), "-pubout", "-outform", "DER"],
+                         capture_output=True, check=True).stdout
+    out = {"assets/zebra/leaf.txt": f"{leaf.BACK}\n{leaf.FRONT}\n".encode()}
+    for name, files in (("lastik", with_key(lastik, pub)), ("cookies", with_key(cookies, key))):
+        blob = pack(files)
+        out[f"assets/zebra/{name}.zip"] = blob
+        out[f"assets/zebra/{name}.sha256"] = hashlib.sha256(blob).hexdigest().encode()
+    return out
+
+
+# --- код --------------------------------------------------------------------
+HOOK = """    sget-object v1, Lh14;->a:Landroid/content/Context;
+    invoke-static {v1}, Lorg/zebra/Boot;->extensions(Landroid/content/Context;)Ljava/lang/String;
+    move-result-object v1
+    if-eqz v1, :zebra_none
+    const-string v4, "load-extension"
+    invoke-virtual {v0, v4, v1}, Lorg/chromium/base/CommandLine;->a(Ljava/lang/String;Ljava/lang/String;)V
+    :zebra_none
+"""
+
+
+def patch_once(path, old, new):
+    text = path.read_text(encoding="utf-8")
+    if text.count(old) != 1:
+        sys.exit(f"{path.name}: место правки найдено {text.count(old)} раз вместо одного")
+    path.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
+
+
+def logo_code(path):
+    """Тот же листок в классе, который рисует анимированный логотип."""
+    text = path.read_text(encoding="utf-8")
+    for old, new in ((OLD_BACK, leaf.BACK), (OLD_FRONT, leaf.FRONT)):
+        text, n = re.subn('"' + re.escape(old) + '[^"]*"', '"' + new + '"', text)
+        if n != 1:
+            sys.exit("логотип в коде не найден")
+    arrays = {"-0x8c3206": -0x1000000, "-0xc1930d": -0x1}
+    for first, color in arrays.items():
+        block = re.search(r"\.array-data 4\n\s+" + first + r".*?\.end array-data", text, re.S)
+        text = text.replace(block[0], re.sub(r"-0x[0-9a-f]{6}", hex(color), block[0]))
+    # Инкогнито: тот же лист, полосы чуть темнее.
+    for old, new in (("-0x59371a", "-0x1000000"), ("-0x9a8451", "-0x1000000"),
+                     ("-0x998147", "-0x333334"), ("-0x4e2b14", "-0x333334"),
+                     # Обе части листа качаются вместе.
+                     ("-0x3fa66666", "0x40333333"), ("0x3c75c28f", "0x3c449ba6")):
+        if not re.search(re.escape(old) + r"\b", text):
+            sys.exit(f"логотип: нет значения {old}")
+        text = re.sub(re.escape(old) + r"\b.*", new, text)
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def dex():
+    apktool = "tools/apktool_3.0.3.jar"
+    stamp = WORK / "dex.stamp"
+    want = hashlib.sha256(Path(__file__).read_bytes() + Path("tools/leaf.py").read_bytes()).hexdigest()
+    built = WORK / "apk/build/apk"
+    if not stamp.exists() or stamp.read_text() != want:
+        run("java", "-Xmx6g", "-jar", apktool, "d", "-f", "-r", "-o", WORK / "apk", BASE)
+        for d in ("lib", "assets"):
+            shutil.rmtree(WORK / "apk" / d)
+        anchor = "    :cond_4\n    sget-object v1, Lqh1;->d0:Ljava/util/Set;\n"
+        patch_once(WORK / "apk/smali/wlc.smali", anchor, anchor.replace(":cond_4\n", ":cond_4\n" + HOOK))
+        # В classes.dex занят весь лимит в 65536 методов, а в classes2.dex место есть.
+        shutil.move(WORK / "apk/smali/wlc.smali", WORK / "apk/smali_classes2/wlc.smali")
+        # Обновления берём из своего репозитория; нажатие сразу скачивает APK.
+        old = "https://github.com/BareBrowser/bare-browser/releases"
+        latest = f"{REPO}/releases/latest/download/{APK}"
+        patch_once(WORK / "apk/smali/kk1.smali", old + ".atom", REPO + "/releases.atom")
+        patch_once(WORK / "apk/smali/aa9.smali", old + "/latest", latest)
+        patch_once(WORK / "apk/smali/aa9.smali", old + "/tag/", latest + "?v=")
+        logo_code(WORK / "apk/smali/y01.smali")
+        # Вместо моста Золотые Ворота рисуем Ташкент (src/org/zebra/Skyline.java).
+        bridge = WORK / "apk/smali/org/chromium/chrome/browser/bare/BareGoldenGateView.smali"
+        text, n = re.subn(r"(\.method public final onDraw\(Landroid/graphics/Canvas;\)V\n).*?(\.end method)",
+                          r"\1    .locals 0\n    invoke-static {p0, p1}, Lorg/zebra/Skyline;->draw(Landroid/view/View;Landroid/graphics/Canvas;)V\n"
+                          r"    return-void\n\2", bridge.read_text(encoding="utf-8"), count=1, flags=re.S)
+        if n != 1:
+            sys.exit("мост не найден")
+        bridge.unlink()
+        moved = WORK / "apk/smali_classes2/org/chromium/chrome/browser/bare/BareGoldenGateView.smali"
+        moved.parent.mkdir(parents=True, exist_ok=True)
+        moved.write_text(text, encoding="utf-8", newline="\n")
+        # Тема по умолчанию: 3 = чёрная (0 была «как в системе»).
+        night = WORK / "apk/smali/org/chromium/chrome/browser/night_mode/NightModeUtils.smali"
+        text = night.read_text(encoding="utf-8")
+        head, tail = text.split(".method public static getThemeSetting()I", 1)
+        body, rest = tail.split(".end method", 1)
+        if body.count("const/4 v0, 0x0") != 1:
+            sys.exit("NightModeUtils: не нашёл тему по умолчанию")
+        night.write_text(head + ".method public static getThemeSetting()I" + body.replace("const/4 v0, 0x0", "const/4 v0, 0x3")
+                         + ".end method" + rest, encoding="utf-8", newline="\n")
+        run("java", "-Xmx6g", "-jar", apktool, "b", WORK / "apk", "-o", WORK / "dex.apk")
+        stamp.write_text(want)
+    boot = WORK / "boot"
+    shutil.rmtree(boot, ignore_errors=True)
+    boot.mkdir()
+    run("javac", "-encoding", "UTF-8", "--release", "11", "-cp", ANDROID_JAR, "-d", boot, *sorted(Path("src/org/zebra").glob("*.java")))
+    run("java", "-cp", BT / "lib/d8.jar", "com.android.tools.r8.D8", "--release", "--min-api", "29",
+        "--lib", ANDROID_JAR, "--output", boot, *sorted((boot / "org/zebra").glob("*.class")))
+    return {"classes.dex": (built / "classes.dex").read_bytes(),
+            "classes2.dex": (built / "classes2.dex").read_bytes(),
+            "classes3.dex": (boot / "classes.dex").read_bytes()}
+
+
+def native(so):
+    # Длина строки та же, поэтому движок не пересобирается.
+    for text, count in ((b"\0" + UBLOCK_OLD + b"\0ublock_origin-" + UBLOCK_OLD + b".crx\0", 1),):
+        if so.count(text) != count:
+            sys.exit("libchrome.so: не нашёл версию uBlock")
+        so = so.replace(text, text.replace(UBLOCK_OLD, UBLOCK_NEW))
+    # Та же версия, собранная прямо в командах: mov w10,"1." / mov w9,".0" / movk w10,"75".
+    half = lambda s: int.from_bytes(s, "little")
+    movz = lambda reg, s: struct.pack("<I", 0x52800000 | half(s) << 5 | reg)
+    movk = lambda reg, s: struct.pack("<I", 0x72A00000 | half(s) << 5 | reg)
+    code = lambda v: (movz(10, v[:2]) + movz(9, v[4:]), movk(10, v[2:4]))
+    (head, tail), (new_head, new_tail) = code(UBLOCK_OLD), code(UBLOCK_NEW)
+    at = [m.start() for m in re.finditer(re.escape(head) + b"....", so, re.S) if so[m.end():m.end() + 4] == tail]
+    if len(at) != 1:
+        sys.exit(f"libchrome.so: команд с версией uBlock {len(at)} вместо одной")
+    at = at[0]
+    so = so[:at] + new_head + so[at + 8:at + 12] + new_tail + so[at + 16:]
+    return so
+
+
+# --- иконки -----------------------------------------------------------------
+DPI = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
+
+
+def icons():
+    kinds = {"bare_icon_v5": (icon.legacy(False), 48), "bare_icon_v5_round": (icon.legacy(True), 48),
+             "bare_icon_v5_foreground": (icon.foreground(), 108), "bare_icon_v5_monochrome": (icon.monochrome(), 108),
+             "app_icon": (icon.legacy(True), 48), "layered_app_icon": (icon.foreground(), 108),
+             "layered_app_icon_monochrome": (icon.monochrome(), 108)}
+    out, current = {}, None
+    for line in run(BT / "aapt2.exe", "dump", "resources", BASE).splitlines():
+        if m := re.match(r"\s+resource 0x\w+ (\S+)", line):
+            current = m[1].removeprefix("mipmap/") if m[1].startswith("mipmap/") else None
+        elif current in kinds and (m := re.match(r"\s+\((\w+)\) \(file\) (\S+)", line)) and m[1] in DPI:
+            im, dp = kinds[current]
+            out[m[2]] = png(im, round(dp * DPI[m[1]]))
+    if len(out) < 20:
+        sys.exit("не нашёл иконки в ресурсах")
+    return out
+
+
+# --- ключи ------------------------------------------------------------------
+def keys():
+    KEYS.mkdir(exist_ok=True)
+    if not (KEYS / "password.txt").exists():
+        (KEYS / "password.txt").write_text(secrets.token_urlsafe(24))
+    if not (KEYS / "zebra.p12").exists():
+        run("keytool", "-genkeypair", "-keystore", KEYS / "zebra.p12", "-storetype", "PKCS12", "-alias", "zebra",
+            "-keyalg", "RSA", "-keysize", "4096", "-validity", "10950", "-dname", "CN=Zebra Browser",
+            "-storepass:file", KEYS / "password.txt")
+    if not (KEYS / "lastik.pem").exists():
+        run("openssl", "genrsa", "-out", KEYS / "lastik.pem", "2048")
+
+
+def main():
+    for path, sha in ((BASE, BASE_SHA), (UBLOCK, UBLOCK_SHA), (COOKIES, COOKIES_SHA)):
+        check(path, sha)
+    WORK.mkdir(exist_ok=True)
+    OUT.mkdir(exist_ok=True)
+    keys()
+    replace = {**dex(), **icons(), "assets/bare/ublock_origin.crx": UBLOCK.read_bytes()}
+    extra = {"classes3.dex": replace.pop("classes3.dex"), **extensions()}
+    stats = {"manifest": 0, "strings": 0, "colors": 0, "pak": 0, "logo": 0}
+    raw = WORK / "raw.apk"
+    with zipfile.ZipFile(BASE) as src, zipfile.ZipFile(raw, "w") as dst:
+        for info in src.infolist():
+            name = info.filename
+            if re.fullmatch(r"META-INF/.*\.(SF|RSA|EC|DSA|MF)", name):
+                continue
+            data = replace.pop(name, None)
+            if data is None:
+                data = src.read(info)
+                if name == "AndroidManifest.xml":
+                    data, n = restable.edit_xml(restable.set_attrs(data, set_version), rename_package)
+                    stats["manifest"] += n
+                elif name == "resources.arsc":
+                    data, n, c = restable.edit_table(data, rename, gray, MADE_IN)
+                    stats["strings"] += n
+                    stats["colors"] += c
+                elif name.startswith("res/") and data[:4] == b"\x03\0\x08\0":
+                    data, n = relogo(data)
+                    stats["logo"] += n
+                    data, c = restable.recolor_xml(data, gray)
+                    stats["colors"] += c
+                elif name.startswith("assets/locales/") and name.endswith(".pak"):
+                    data, n = restable.edit_pak(data, rename)
+                    stats["pak"] += n
+                elif name == "lib/arm64-v8a/libchrome.so":
+                    data = native(data)
+            dst.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), data, info.compress_type, 6)
+        if replace:
+            sys.exit(f"лишние замены: {list(replace)[:5]}")
+        for name, data in extra.items():
+            dst.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), data, zipfile.ZIP_STORED)
+    print("Изменено:", stats)
+    final = OUT / APK_OUT
+    run(BT / "zipalign.exe", "-f", "-P", "16", "4", raw, WORK / "aligned.apk")
+    run("java", "-jar", BT / "lib/apksigner.jar", "sign", "--ks", KEYS / "zebra.p12", "--ks-pass",
+        f"file:{KEYS / 'password.txt'}", "--v4-signing-enabled", "false", "--out", final, WORK / "aligned.apk")
+    run("java", "-jar", BT / "lib/apksigner.jar", "verify", final)
+    raw.unlink()
+    (WORK / "aligned.apk").unlink()
+    print("Готово:", final, final.stat().st_size // 2**20, "МБ")
+
+
+if __name__ == "__main__":
+    main()

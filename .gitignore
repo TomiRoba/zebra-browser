@@ -1,0 +1,6 @@
+work/
+out/
+base/
+keys/
+__pycache__/
+*.jar

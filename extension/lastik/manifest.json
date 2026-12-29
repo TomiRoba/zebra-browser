@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Ластик",
+  "description": "Стирает историю, кэш, куки и загрузки: сам или одной кнопкой.",
+  "version": "1.0",
+  "minimum_chrome_version": "116",
+  "permissions": ["browsingData", "storage", "alarms"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "Ластик", "default_popup": "popup.html", "default_icon": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png" } },
+  "options_ui": { "page": "popup.html", "open_in_tab": true },
+  "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" }
+}

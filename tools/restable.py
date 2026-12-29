@@ -1,0 +1,232 @@
+"""Правка двоичных ресурсов Android на месте: строки и цвета.
+
+Полная пересборка ресурсов теряет новые атрибуты манифеста (nativeService и др.),
+поэтому меняются только пул строк и значения цветов.
+"""
+import re
+import struct
+
+COLOR_TYPES = range(0x1C, 0x20)
+REFERENCE = 0x01
+
+
+def _len8(b, i):
+    n = b[i]
+    return (((n & 0x7F) << 8) | b[i + 1], i + 2) if n & 0x80 else (n, i + 1)
+
+
+def _enc8(n):
+    return bytes([0x80 | (n >> 8), n & 0xFF]) if n > 0x7F else bytes([n])
+
+
+def _enc16(n):
+    return struct.pack("<HH", 0x8000 | (n >> 16), n & 0xFFFF) if n > 0x7FFF else struct.pack("<H", n)
+
+
+def edit_pool(chunk, fn, fixed=None):
+    """Пересобирает ResStringPool: строка идёт через fn либо через свою функцию из fixed по номеру."""
+    _, head, _, count, styles, flags, start, style_start = struct.unpack("<HHIIIIII", chunk[:28])
+    utf8 = flags & 0x100
+    offs = struct.unpack(f"<{count}I", chunk[head:head + 4 * count])
+    style_offs = struct.unpack(f"<{styles}I", chunk[head + 4 * count:head + 4 * (count + styles)])
+    style_data = bytearray(chunk[style_start:]) if styles else bytearray()
+    out, new_offs, changed = bytearray(), [], 0
+    for idx, off in enumerate(offs):
+        i = start + off
+        if utf8:
+            _, i = _len8(chunk, i)
+            n, i = _len8(chunk, i)
+            raw = chunk[i:i + n]
+            enc = "utf-8"
+        else:
+            n = struct.unpack_from("<H", chunk, i)[0]
+            i += 2
+            if n & 0x8000:
+                n = ((n & 0x7FFF) << 16) | struct.unpack_from("<H", chunk, i)[0]
+                i += 2
+            raw = chunk[i:i + 2 * n]
+            enc = "utf-16-le"
+        text = raw.decode(enc, "surrogatepass")
+        new = fixed[idx](text) if fixed and idx in fixed else fn(text)
+        if new != text:
+            changed += 1
+            raw = new.encode(enc, "surrogatepass")
+            if idx < styles:
+                _shift_spans(style_data, style_offs[idx], text, new)
+        new_offs.append(len(out))
+        units = len(new.encode("utf-16-le", "surrogatepass")) // 2
+        out += (_enc8(units) + _enc8(len(raw)) + raw + b"\0") if utf8 else (_enc16(units) + raw + b"\0\0")
+    out += b"\0" * (-len(out) % 4)
+    start = head + 4 * (count + styles)
+    style_start = start + len(out) if styles else 0
+    body = struct.pack(f"<{count}I", *new_offs) + struct.pack(f"<{styles}I", *style_offs) + out + style_data
+    header = struct.pack("<HHIIIIII", 1, head, head + len(body), count, styles, flags & ~1, start, style_start)
+    return header + body, changed
+
+
+def _shift_spans(data, off, old, new):
+    """Сдвигает границы оформления после замен разной длины."""
+    cuts, i, j = [], 0, 0
+    for m in re.finditer(r"Bare", old):
+        word = next((w for w in ("Zebra", "Зебра") if new.startswith(w, m.start() + j)), None)
+        if word:
+            j += len(word) - 4
+            cuts.append((m.start(), len(word) - 4))
+    if len(old) + j != len(new):
+        raise ValueError(f"нестандартная замена в строке с оформлением: {old!r}")
+    move = lambda pos, end: pos + sum(d for at, d in cuts if (at < pos if not end else at + 3 <= pos))
+    while struct.unpack_from("<I", data, off)[0] != 0xFFFFFFFF:
+        name, first, last = struct.unpack_from("<III", data, off)
+        struct.pack_into("<III", data, off, name, move(first, False), move(last, True))
+        off += 12
+
+
+def edit_xml(data, fn):
+    """Меняет строки в двоичном XML (например, в манифесте)."""
+    size = struct.unpack_from("<I", data, 12)[0]
+    pool, changed = edit_pool(data[8:8 + size], fn)
+    body = pool + data[8 + size:]
+    return struct.pack("<HHI", 3, 8, 8 + len(body)) + body, changed
+
+
+def pool_strings(chunk):
+    found = []
+    edit_pool(chunk, lambda s: found.append(s) or s)
+    return found
+
+
+def set_attrs(data, choose):
+    """choose(тег: {атрибут: (тип, значение)}, строки) возвращает новые значения атрибутов."""
+    out = bytearray(data)
+    size = struct.unpack_from("<I", out, 12)[0]
+    names, i = pool_strings(bytes(out[8:8 + size])), 8
+    while i < len(out):
+        kind, head, csize = struct.unpack_from("<HHI", out, i)
+        if kind == 0x0102:
+            start, step, count = struct.unpack_from("<HHH", out, i + head + 8)
+            places = {}
+            for k in range(count):
+                at = i + head + start + k * step
+                places[names[struct.unpack_from("<I", out, at + 4)[0]]] = at
+            attrs = {n: struct.unpack_from("<BI", out, at + 15) for n, at in places.items()}
+            for name, new in choose(attrs, names).items():
+                struct.pack_into("<i", out, places[name] + 8, -1)     # текстовая копия значения
+                struct.pack_into("<BI", out, places[name] + 15, *new)
+        i += csize
+    return bytes(out)
+
+
+def recolor_xml(data, value):
+    """Красит значения атрибутов в двоичном XML."""
+    out, i, changed = bytearray(data), 8, 0
+    while i < len(out):
+        kind, head, size = struct.unpack_from("<HHI", out, i)
+        if kind == 0x0102:
+            a_start, a_size, a_count = struct.unpack_from("<HHH", out, i + head + 8)
+            for k in range(a_count):
+                changed += _patch(out, i + head + a_start + k * a_size + 12, value)
+        i += size
+    return bytes(out), changed
+
+
+def _patch(buf, at, value):
+    kind, data = struct.unpack_from("<BI", buf, at + 3)
+    new = value(kind, data)
+    if new is None or new == (kind, data):
+        return 0
+    struct.pack_into("<BI", buf, at + 3, *new)
+    return 1
+
+
+def edit_table(data, fn, value, special={}):
+    """Меняет строки значений и цвета в resources.arsc; special задаёт свою функцию для отдельных id."""
+    head = struct.unpack_from("<H", data, 2)[0]
+    size = struct.unpack_from("<I", data, head + 4)[0]
+    rest = bytearray(data[head + size:])
+    colors, i, fixed = 0, 0, {}
+    while i < len(rest):
+        kind, phead, psize = struct.unpack_from("<HHI", rest, i)
+        if kind == 0x0200:
+            j = i + phead
+            while j < i + psize:
+                ckind, chead, csize = struct.unpack_from("<HHI", rest, j)
+                if ckind == 0x0201:
+                    colors += _recolor_type(rest, j, chead, value)
+                    for rid, own in special.items():
+                        if (rid >> 16 & 255) == rest[j + 8]:
+                            ref = _string_ref(rest, j, chead, rid & 0xFFFF)
+                            fixed |= {} if ref is None else {ref: own}
+                j += csize
+        i += psize
+    pool, strings = edit_pool(data[head:head + size], fn, fixed)
+    body = pool + bytes(rest)
+    return data[:4] + struct.pack("<I", head + len(body)) + data[8:head] + body, strings, colors
+
+
+def _entries(buf, at, head):
+    """{номер ресурса: смещение записи} для одного ResTable_type."""
+    flags = buf[at + 9]
+    count, start = struct.unpack_from("<II", buf, at + 12)
+    table, out = at + head, {}
+    for k in range(count):
+        if flags & 1:                                   # sparse
+            n, o = struct.unpack_from("<HH", buf, table + 4 * k)
+            out[n] = at + start + o * 4
+        elif flags & 2:                                 # 16-битные смещения
+            o = struct.unpack_from("<H", buf, table + 2 * k)[0]
+            if o != 0xFFFF:
+                out[k] = at + start + o * 4
+        else:
+            o = struct.unpack_from("<I", buf, table + 4 * k)[0]
+            if o != 0xFFFFFFFF:
+                out[k] = at + start + o
+    return out
+
+
+def _string_ref(buf, at, head, entry):
+    e = _entries(buf, at, head).get(entry)
+    if e is None:
+        return None
+    size, flags = struct.unpack_from("<HH", buf, e)
+    kind, data = (flags >> 8, struct.unpack_from("<I", buf, e + 4)[0]) if flags & 8 else struct.unpack_from("<BI", buf, e + size + 3)
+    return data if kind == 3 else None
+
+
+def _recolor_type(buf, at, head, value):
+    changed = 0
+    for e in set(_entries(buf, at, head).values()):
+        size, eflags = struct.unpack_from("<HH", buf, e)
+        if eflags & 8:                                  # компактная запись
+            data = struct.unpack_from("<I", buf, e + 4)[0]
+            new = value(eflags >> 8, data)
+            if new and new != (eflags >> 8, data):
+                struct.pack_into("<HI", buf, e + 2, (eflags & 0xFF) | new[0] << 8, new[1])
+                changed += 1
+        elif eflags & 1:                                # стиль: набор значений
+            n = struct.unpack_from("<I", buf, e + 12)[0]
+            changed += sum(_patch(buf, e + size + 12 * k + 4, value) for k in range(n))
+        else:
+            changed += _patch(buf, e + size, value)
+    return changed
+
+
+def edit_pak(data, fn):
+    """Меняет строки в .pak (версия 5, UTF-8)."""
+    version, enc, count, aliases = struct.unpack_from("<IIHH", data)
+    if (version, enc) != (5, 1):
+        raise ValueError(f"неизвестный pak: {version}/{enc}")
+    rows = [struct.unpack_from("<HI", data, 12 + 6 * i) for i in range(count + 1)]
+    alias = data[12 + 6 * (count + 1):][:4 * aliases]
+    table, body, changed = b"", bytearray(), 0
+    base = 12 + 6 * (count + 1) + 4 * aliases
+    for i, (rid, off) in enumerate(rows):
+        table += struct.pack("<HI", rid, base + len(body))
+        if i < count:
+            raw = data[off:rows[i + 1][1]]
+            try:
+                new = fn(raw.decode()).encode()
+            except UnicodeDecodeError:
+                new = raw
+            changed += new != raw
+            body += new
+    return data[:12] + table + alias + body, changed

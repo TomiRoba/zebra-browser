@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ластик</title>
+<link rel="stylesheet" href="popup.css">
+<main>
+  <button id="clean" type="button">Стереть сейчас</button>
+  <p id="status" role="status"></p>
+
+  <fieldset id="types">
+    <legend>Что стирать</legend>
+    <label><input type="checkbox" data-type="history"> История</label>
+    <label><input type="checkbox" data-type="cache"> Кэш</label>
+    <label><input type="checkbox" data-type="downloads"> Список загрузок</label>
+    <label><input type="checkbox" data-type="formData"> Данные форм</label>
+    <label><input type="checkbox" data-type="cookies"> Куки (выйдет из аккаунтов)</label>
+    <label><input type="checkbox" data-type="siteData"> Данные сайтов</label>
+    <label class="row">За период
+      <select id="days">
+        <option value="0">всё время</option>
+        <option value="1">последний день</option>
+        <option value="7">неделю</option>
+        <option value="30">месяц</option>
+      </select>
+    </label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Когда стирать самому</legend>
+    <label><input type="checkbox" id="onStartup"> При запуске браузера</label>
+    <label><input type="checkbox" id="onLastTab"> Когда закрыта последняя вкладка</label>
+    <label class="row">По таймеру
+      <select id="everyMinutes">
+        <option value="0">выключен</option>
+        <option value="15">каждые 15 минут</option>
+        <option value="60">каждый час</option>
+        <option value="1440">раз в день</option>
+      </select>
+    </label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Не трогать сайты</legend>
+    <p class="hint">Их куки, кэш и данные останутся. История стирается для всех.</p>
+    <form id="add">
+      <input id="site" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="example.com" aria-label="Адрес сайта">
+      <button type="submit">Добавить</button>
+    </form>
+    <ul id="sites"></ul>
+  </fieldset>
+</main>
+<script type="module" src="popup.js"></script>
+</html>
