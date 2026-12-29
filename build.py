@@ -22,7 +22,7 @@ import icon  # noqa: E402
 import leaf  # noqa: E402
 import restable  # noqa: E402
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 PACKAGE = "app.zebra.browser"
 REPO = "https://github.com/TomiRoba/zebra-browser"
 APK = "Zebra-arm64.apk"     # имя в релизе: по нему приложение скачивает обновление
@@ -66,6 +66,8 @@ NAME = re.compile(r"(?<![A-Za-z0-9_./-])Bare(?![A-Za-z0-9_])")
 def rename(text):
     if text == "Bare":
         return "Зебра"
+    if text == "BARE":
+        return "ЗЕБРА"
     if text == "Bare is built on Chromium.":
         return "Zebra is built on Bare Browser and Chromium."
     return NAME.sub("Zebra", text)
