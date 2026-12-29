@@ -7,11 +7,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
@@ -28,6 +30,7 @@ final class Bar {
 
     int color, opacity, ink, round, height, side, stroke, icons, logo;
     boolean stripes;
+    static Runnable changed;                            // открытые настройки перерисовывают образец
     String hint;
     final String[] buttons = new String[SLOTS.length];
 
@@ -122,8 +125,13 @@ final class Bar {
                 v.setInt(slot, "setColorFilter", tint);
                 v.setContentDescription(slot, names[number(action)]);
             } else {
-                v.setImageViewBitmap(slot, letter(action, Math.round(icons * dp), tint));
-                v.setInt(slot, "setColorFilter", tint);
+                int size = Math.round(icons * dp);
+                Bitmap site = SiteIcons.get(c, action, found -> {
+                    updateAll(c);
+                    if (changed != null) changed.run();
+                });
+                v.setImageViewBitmap(slot, site == null ? letter(action, size, tint) : rounded(site, size));
+                v.setInt(slot, "setColorFilter", site == null ? tint : 0);
                 v.setContentDescription(slot, host(action));
             }
             v.setViewPadding(slot, pad, 0, pad, 0);
@@ -198,7 +206,19 @@ final class Bar {
         return bitmap;
     }
 
-    /** Значок сайта: первая буква адреса в кружке. */
+    private static Bitmap rounded(Bitmap site, int size) {
+        Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Path shape = new Path();
+        shape.addRoundRect(new RectF(0, 0, size, size), size * 0.24f, size * 0.24f, Path.Direction.CW);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        BitmapShader shader = new BitmapShader(
+                Bitmap.createScaledBitmap(site, size, size, true), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        p.setShader(shader);
+        new Canvas(bitmap).drawPath(shape, p);
+        return bitmap;
+    }
+
+    /** Пока логотип сайта не скачан: первая буква адреса в кружке. */
     private static Bitmap letter(String url, int size, int tint) {
         Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);

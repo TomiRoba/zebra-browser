@@ -74,9 +74,16 @@ public final class BarSettings extends Activity {
             return insets;
         });
         setContentView(root);
+        Bar.changed = this::show;
         root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         build();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        Bar.changed = null;
     }
 
     @Override

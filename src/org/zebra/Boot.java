@@ -18,11 +18,12 @@ import org.json.JSONObject;
 
 /** Распаковывает встроенные расширения и отдаёт их пути для --load-extension. */
 public final class Boot {
-    private static final String[] NAMES = {"lastik", "cookies"};
+    private static final String[] NAMES = {"lastik", "cookies", "jump"};
 
     private Boot() {}
 
     public static String extensions(Context context) {
+        SiteIcons.start(context);
         try {
             seedPreferences(context);
         } catch (Exception e) {

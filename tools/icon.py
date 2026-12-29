@@ -60,11 +60,23 @@ def eraser(size):
     return im.resize((size, size), Image.LANCZOS)
 
 
+def jump(size):
+    """Две страницы и стрелка на следующую."""
+    im = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((0, 0, 511, 511), 100, fill="white")
+    d.rounded_rectangle((80, 130, 290, 390), 36, outline="black", width=30)
+    d.rounded_rectangle((210, 130, 432, 390), 36, fill="black")
+    d.line((262, 260, 370, 260), fill="white", width=28)
+    d.line([(325, 205), (380, 260), (325, 315)], fill="white", width=28, joint="curve")
+    return im.resize((size, size), Image.LANCZOS)
+
+
 if __name__ == "__main__":
     import os
     os.makedirs("work", exist_ok=True)
-    sheet = Image.new("RGB", (1300, 320), "#888")
-    for i, im in enumerate((legacy(True), legacy(False), monochrome(), eraser(256))):
+    sheet = Image.new("RGB", (1610, 320), "#888")
+    for i, im in enumerate((legacy(True), legacy(False), monochrome(), eraser(256), jump(256))):
         im = im.resize((256, 256), Image.LANCZOS)
         sheet.paste(im, (30 + i * 310, 32), im)
     sheet.save("work/icons.png")

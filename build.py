@@ -25,7 +25,7 @@ import splash  # noqa: E402
 import voice  # noqa: E402
 import zebra  # noqa: E402
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 PACKAGE = "app.zebra.browser"
 REPO = "https://github.com/TomiRoba/zebra-browser"
 APK = "Zebra-arm64.apk"     # имя в релизе: по нему приложение скачивает обновление
@@ -265,8 +265,11 @@ def extensions():
     lastik.update({f"icon{s}.png": png(icon.eraser(s)) for s in (16, 32, 48, 128)})
     pub = subprocess.run(["openssl", "rsa", "-in", str(KEYS / "lastik.pem"), "-pubout", "-outform", "DER"],
                          capture_output=True, check=True).stdout
+    # Ключа нет: id считается от пути установки, а он не меняется.
+    jump = {p.name: p.read_bytes() for p in Path("extension/jump").iterdir()}
+    jump.update({f"icon{s}.png": png(icon.jump(s)) for s in (16, 32, 48, 128)})
     out = {"assets/zebra/leaf.txt": f"{leaf.BACK}\n{leaf.FRONT}\n".encode()}
-    for name, files in (("lastik", with_key(lastik, pub)), ("cookies", with_key(cookies, key))):
+    for name, files in (("lastik", with_key(lastik, pub)), ("cookies", with_key(cookies, key)), ("jump", jump)):
         blob = pack(files)
         out[f"assets/zebra/{name}.zip"] = blob
         out[f"assets/zebra/{name}.sha256"] = hashlib.sha256(blob).hexdigest().encode()
@@ -429,6 +432,75 @@ def menu():
                    code + "    invoke-static {v2, v1}, Lorg/zebra/Slots;->handles(Landroid/widget/ListView;Z)V\n")
 
 
+def fixes():
+    """Мелкие ошибки основы."""
+    # Пока адрес редактируют, кнопки панели прозрачны, но лежат поверх «Копировать» и «Поделиться» и ловят нажатия.
+    row = tight(move("ah"))
+    patch_once(row, "# virtual methods\n", """# virtual methods
+.method public final dispatchTouchEvent(Landroid/view/MotionEvent;)Z
+    .locals 2
+    invoke-virtual {p0}, Landroid/view/View;->getAlpha()F
+    move-result v0
+    const/high16 v1, 0x3f000000
+    cmpg-float v0, v0, v1
+    if-gez v0, :zebra_seen
+    const/4 v0, 0x0
+    return v0
+    :zebra_seen
+    invoke-super {p0, p1}, Landroid/widget/LinearLayout;->dispatchTouchEvent(Landroid/view/MotionEvent;)Z
+    move-result v0
+    return v0
+.end method
+""")
+    # То же с кнопкой меню: спрятан её родитель, а проверяли только её саму.
+    bar = tight(WORK / "apk/smali/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.smali")
+    patch_once(bar, """    const v0, 0x7f01085e
+    invoke-virtual {p0, v0}, Landroid/view/View;->findViewById(I)Landroid/view/View;
+    move-result-object p0
+    const/4 v0, 0x0
+    if-eqz p0, :cond_0
+    invoke-virtual {p0}, Landroid/view/View;->getVisibility()I
+    move-result v1
+    if-nez v1, :cond_0
+""", """    const v0, 0x7f01085e
+    invoke-virtual {p0, v0}, Landroid/view/View;->findViewById(I)Landroid/view/View;
+    move-result-object p0
+    const/4 v0, 0x0
+    if-eqz p0, :cond_0
+    invoke-virtual {p0}, Landroid/view/View;->isShown()Z
+    move-result v1
+    if-eqz v1, :cond_0
+""")
+    # Ярлыки на новой вкладке: вместо буквы логотип с самого сайта (src/org/zebra/SiteIcons.java).
+    tile = tight(move("n8h"))
+    patch_once(tile, "# instance fields\n", ".implements Lorg/zebra/SiteIcons$Ready;\n# instance fields\n")
+    patch_once(tile, "    iput p4, v1, Lb7h;->d:I\n", """    iput p4, v1, Lb7h;->d:I
+    new-instance v4, Ln7h;
+    invoke-direct {v4}, Ljava/lang/Object;-><init>()V
+    iget-object v3, p0, Ln8h;->b:Ln7h;
+    iget-object v2, v3, Ln7h;->q:Lo7h;
+    iput-object v2, v4, Ln7h;->q:Lo7h;
+    iput-object v1, v4, Ln7h;->r:Lb7h;
+    iget-object v3, p0, Ln8h;->c:Lo8h;
+    new-instance v2, Ln8h;
+    invoke-direct {v2, v3, v1, v4}, Ln8h;-><init>(Lo8h;Lb7h;Ln7h;)V
+    iget-object v3, v1, Lb7h;->a:Lorg/chromium/chrome/browser/suggestions/SiteSuggestion;
+    iget-object v3, v3, Lorg/chromium/chrome/browser/suggestions/SiteSuggestion;->b:Lorg/chromium/url/GURL;
+    invoke-virtual {v3}, Lorg/chromium/url/GURL;->k()Ljava/lang/String;
+    move-result-object v3
+    invoke-static {v2, v3, p1}, Lorg/zebra/SiteIcons;->better(Lorg/zebra/SiteIcons$Ready;Ljava/lang/String;Landroid/graphics/Bitmap;)Landroid/graphics/Bitmap;
+    move-result-object p1
+""")
+    patch_once(tile, "# virtual methods\n", """# virtual methods
+.method public final ready(Landroid/graphics/Bitmap;)V
+    .locals 1
+    const/4 v0, 0x0
+    invoke-virtual {p0, p1, v0, v0, v0}, Ln8h;->onLargeIconAvailable(Landroid/graphics/Bitmap;IZI)V
+    return-void
+.end method
+""")
+
+
 def startup():
     """
     Экран «Открытие вашей страницы» ждёт, пока загрузится сайт, хотя браузер уже готов.
@@ -519,6 +591,7 @@ def dex():
         patch_once(tight(WORK / "apk/smali/u39.smali"), mic_view + show, mic_view + show
                    + "    invoke-static {v0}, Lorg/zebra/Slots;->mic(Landroid/view/View;)V\n")
         startup()
+        fixes()
         # Касания свёрнутой строки панель забирает себе (листание вкладок); микрофон ей не отдаём.
         bar_id = """    const p0, 0x7f0107f8
     invoke-virtual {v0, p0}, Landroid/view/View;->findViewById(I)Landroid/view/View;
