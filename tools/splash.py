@@ -1,4 +1,4 @@
-"""Заставка при запуске: вместо значка приложения Android сразу показывает растущий листок.
+"""Заставка при запуске: вместо значка приложения Android сразу показывает появляющуюся зебру.
 
 Анимация и тема собираются aapt2 в отдельный пакет ресурсов 0x80, который дописывается
 к таблице основы: номера её собственных ресурсов при этом не меняются.
@@ -8,21 +8,20 @@ import struct
 import subprocess
 import zipfile
 
-import leaf
 import restable
+import zebra
 
 PACKAGE_ID = 0x80
 SIZE = 288              # dp, размер значка заставки в Android
-SCALE = 0.1405          # подобрано по телефону: как листок, который потом рисует приложение
-CENTER = (520.5, 518.3) # середина листа
-NUDGE = (1.4, 0.9)      # dp, там же приложение рисует свой листок
-GROW, FIRST, STEP, OPEN = 700, 220, 45, 360
+SCALE = 0.1405 * zebra.LOGO_SCALE   # подобрано по телефону: как логотип, который потом рисует приложение
+NUDGE = (1.4, 0.9)      # dp, там же приложение рисует свой логотип
 EASE = '<pathInterpolator android:pathData="M 0 0 C 0.165 0.84 0.44 1 1 1"/>'
+DRAW, EARS, EYES, POP, BLINK = 700, 300, 620, 260, 1050     # как в Zebra.java
 
 
-def _animator(prop, start, end, duration, delay=0):
+def _animator(prop, start, end, duration, delay=0, extra=""):
     return (f'<objectAnimator android:propertyName="{prop}" android:valueFrom="{start}" android:valueTo="{end}" '
-            f'android:valueType="floatType" android:duration="{duration}" android:startOffset="{delay}">'
+            f'android:valueType="floatType" android:duration="{duration}" android:startOffset="{delay}" {extra}>'
             f'<aapt:attr name="android:interpolator">{EASE}</aapt:attr></objectAnimator>')
 
 
@@ -31,27 +30,44 @@ def _target(name, *animators):
             "</set></aapt:attr></target>")
 
 
+def _circle(x, y, a, b):
+    return f"M {x - a} {y} a {a} {b} 0 1 0 {2 * a} 0 a {a} {b} 0 1 0 {-2 * a} 0 Z"
+
+
+def _line(name, points, width, color):
+    path = "M " + " L ".join(f"{x} {y}" for x, y in points)
+    return (f'<path android:name="{name}" android:pathData="{path}" android:strokeColor="{color}" android:strokeWidth="{width}" '
+            'android:strokeLineCap="round" android:strokeLineJoin="round" android:trimPathEnd="0"/>')
+
+
 def drawable():
-    stripes = re.split(r" (?=M )", leaf.FRONT)
-    half = len(stripes) // 2
-    groups, targets = [], [_target("leaf", _animator("scaleX", 0, 1, GROW), _animator("scaleY", 0, 1, GROW),
-                                   _animator("rotation", -22, 0, GROW))]
-    for i in range(len(stripes)):
-        path = stripes[i // 2 if i % 2 == 0 else half + i // 2]     # стороны листа чередуются
-        x, y = path.split()[1:3]
-        groups.append(f'<group android:name="s{i}" android:pivotX="{x}" android:pivotY="{y}" android:scaleX="0" android:scaleY="0">'
-                      f'<path android:fillColor="#FFFFFFFF" android:pathData="{path}"/></group>')
-        delay = FIRST + i * STEP
-        targets.append(_target(f"s{i}", _animator("scaleX", 0, 1, OPEN, delay), _animator("scaleY", 0, 1, OPEN, delay)))
-    shift = [SIZE / 2 + n - c * SCALE for c, n in zip(CENTER, NUDGE)]
+    white, black = "#FFFFFFFF", "#FF000000"
+    shapes, targets = [_line("letter", zebra.Z, zebra.WIDTH, white)], [_target("letter", _animator("trimPathEnd", 0, 1, DRAW))]
+    for i, (x, y, turn) in enumerate(zebra.EARS):
+        a, b = zebra.EAR
+        shapes.append(f'<group android:name="ear{i}" android:translateX="{x}" android:translateY="{y}" android:pivotY="{b}" '
+                      f'android:rotation="{turn}" android:scaleX="0" android:scaleY="0">'
+                      f'<path android:fillColor="{white}" android:pathData="{_circle(0, 0, a, b)}"/></group>')
+        delay = EARS + 80 * i
+        targets.append(_target(f"ear{i}", _animator("scaleX", 0, 1, POP, delay), _animator("scaleY", 0, 1, POP, delay)))
+    for i, points in enumerate(zebra.STRIPES):
+        shapes.append(_line(f"stripe{i}", points, zebra.STRIPE, black))
+        targets.append(_target(f"stripe{i}", _animator("trimPathEnd", 0, 1, POP, EYES + 60 * i)))
+    e = zebra.EYE
+    for i, (x, y) in enumerate(zebra.EYES):
+        shapes.append(f'<group android:name="eye{i}" android:pivotX="{x}" android:pivotY="{y}" android:scaleX="0">'
+                      f'<path android:fillColor="{black}" android:pathData="{_circle(x, y, e, e)}"/>'
+                      f'<path android:fillColor="{white}" android:pathData="{_circle(x + e * 0.32, y - e * 0.35, e * 0.32, e * 0.32)}"/></group>')
+        targets.append(_target(f"eye{i}", _animator("scaleX", 0, 1, POP, EYES), _animator(
+            "scaleY", 1, 0.1, 130, BLINK, 'android:repeatCount="1" android:repeatMode="reverse"')))
+    shift = [SIZE / 2 + n - c * SCALE for c, n in zip(zebra.CENTER, NUDGE)]
     return f"""<?xml version="1.0" encoding="utf-8"?>
 <animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
 <aapt:attr name="android:drawable">
 <vector android:width="{SIZE}dp" android:height="{SIZE}dp" android:viewportWidth="{SIZE}" android:viewportHeight="{SIZE}">
 <group android:translateX="{shift[0]:.2f}" android:translateY="{shift[1]:.2f}" android:scaleX="{SCALE}" android:scaleY="{SCALE}">
-<group android:name="leaf" android:pivotX="{leaf.STEM[0]}" android:pivotY="{leaf.STEM[1]}" android:scaleX="0" android:scaleY="0">
-{"".join(groups)}
-</group></group></vector></aapt:attr>
+{"".join(shapes)}
+</group></vector></aapt:attr>
 {"".join(targets)}
 </animated-vector>"""
 

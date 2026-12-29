@@ -22,8 +22,9 @@ import icon  # noqa: E402
 import leaf  # noqa: E402
 import restable  # noqa: E402
 import splash  # noqa: E402
+import zebra  # noqa: E402
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 PACKAGE = "app.zebra.browser"
 REPO = "https://github.com/TomiRoba/zebra-browser"
 APK = "Zebra-arm64.apk"     # имя в релизе: по нему приложение скачивает обновление
@@ -130,7 +131,7 @@ MADE_IN = {0x7F14079A: made_in("Made with ❤️ in Tashkent"), 0x7F1409E6: made
 
 
 def relogo(data):
-    """Меняет логотип Bare на листок «Зебры», если он есть в этом векторе."""
+    """Меняет логотип Bare на букву Z с ушками, если он есть в этом векторе."""
     if OLD_BACK.encode("utf-16-le") not in data and OLD_BACK.encode() not in data and \
             OLD_FRONT.encode("utf-16-le") not in data and OLD_FRONT.encode() not in data and \
             OLD_LETTER.encode("utf-16-le") not in data and OLD_LETTER.encode() not in data:
@@ -152,9 +153,9 @@ def relogo(data):
 
     def path(text):
         if text.startswith(OLD_BACK):
-            return "M 0 0" if mono else leaf.BACK
+            return "M 0 0" if mono else zebra.BACK
         if text.startswith(OLD_FRONT):
-            return leaf.FRONT
+            return zebra.FRONT
         if text.startswith(OLD_LETTER):
             return leaf.WORD
         return "M 0 0" if text.startswith(LETTERS) else text
@@ -286,35 +287,32 @@ def patch_once(path, old, new):
 
 
 def logo_code(path):
-    """Тот же листок в классе, который рисует анимированный логотип."""
+    """Тот же логотип в классе, который рисует анимированный логотип."""
     text = path.read_text(encoding="utf-8")
-    for old, new in ((OLD_BACK, leaf.BACK), (OLD_FRONT, leaf.FRONT)):
+    for old, new in ((OLD_BACK, zebra.BACK), (OLD_FRONT, zebra.FRONT)):
         text, n = re.subn('"' + re.escape(old) + '[^"]*"', '"' + new + '"', text)
         if n != 1:
             sys.exit("логотип в коде не найден")
-    # Рисует теперь src/org/zebra/Leaf.java: листок растёт и подмигивает.
+    # Рисует теперь src/org/zebra/Zebra.java: зебра появляется и моргает.
     text, n = re.subn(r"(\.method public final draw\(Landroid/graphics/Canvas;\)V\n).*?(\.end method)",
-                      lambda m: m[1] + LEAF_DRAW + m[2], text, count=1, flags=re.S)
+                      lambda m: m[1] + LOGO_DRAW + m[2], text, count=1, flags=re.S)
     if n != 1:
         sys.exit("рисование логотипа не найдено")
     path.unlink()
     (WORK / "apk/smali_classes2/y01.smali").write_text(text, encoding="utf-8", newline="\n")
 
 
-LEAF_DRAW = """    .locals 10
+LOGO_DRAW = """    .locals 9
     move-object v0, p1
     move-object v1, p0
     iget-object v2, p0, Ly01;->x:Landroid/graphics/drawable/Drawable;
-    sget-object v3, Lh14;->a:Landroid/content/Context;
-    invoke-virtual {v3}, Landroid/content/Context;->getAssets()Landroid/content/res/AssetManager;
-    move-result-object v3
-    iget v4, p0, Ly01;->q:F
-    iget v5, p0, Ly01;->r:F
-    iget v6, p0, Ly01;->s:F
-    iget v7, p0, Ly01;->t:F
-    iget v8, p0, Ly01;->u:F
-    iget v9, p0, Ly01;->C:F
-    invoke-static/range {v0 .. v9}, Lorg/zebra/Leaf;->draw(Landroid/graphics/Canvas;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/content/res/AssetManager;FFFFFF)V
+    iget v3, p0, Ly01;->q:F
+    iget v4, p0, Ly01;->r:F
+    iget v5, p0, Ly01;->s:F
+    iget v6, p0, Ly01;->t:F
+    iget v7, p0, Ly01;->u:F
+    iget v8, p0, Ly01;->C:F
+    invoke-static/range {v0 .. v8}, Lorg/zebra/Zebra;->draw(Landroid/graphics/Canvas;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;FFFFFF)V
     return-void
 """
 
@@ -322,7 +320,7 @@ LEAF_DRAW = """    .locals 10
 def dex():
     apktool = "tools/apktool_3.0.3.jar"
     stamp = WORK / "dex.stamp"
-    want = hashlib.sha256(Path(__file__).read_bytes() + Path("tools/leaf.py").read_bytes()).hexdigest()
+    want = hashlib.sha256(Path(__file__).read_bytes() + Path("tools/zebra.py").read_bytes()).hexdigest()
     built = WORK / "apk/build/apk"
     if not stamp.exists() or stamp.read_text() != want:
         run("java", "-Xmx6g", "-jar", apktool, "d", "-f", "-r", "-o", WORK / "apk", BASE)
@@ -393,6 +391,7 @@ def native(so):
 
 
 # --- иконки -----------------------------------------------------------------
+ICON_BACKGROUND = 0x7F07003A     # цвет под bare_icon_v5
 DPI = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 
 
@@ -471,6 +470,8 @@ def main():
                     stats["manifest"] += n
                 elif name == "resources.arsc":
                     data, n, c = restable.edit_table(data, rename, gray, MADE_IN)
+                    data = restable.rename_table(data, PACKAGE)
+                    data = restable.set_color(data, ICON_BACKGROUND, 0xFF000000)
                     data = restable.merge(data, splash_table)
                     stats["strings"] += n
                     stats["colors"] += c

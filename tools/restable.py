@@ -292,3 +292,32 @@ def _append(chunk, strings):
             + chunk[head + 4 * count:head + 4 * (count + styles)] + data + (chunk[style_start:] if styles else b""))
     return struct.pack("<HHIIIIII", 1, head, head + len(body), count + len(strings), styles, flags & ~1, start + more,
                        start + more + len(data) if styles else 0) + body
+
+
+def set_color(table, color, argb):
+    """Задаёт цвет ресурса во всех его вариантах."""
+    head, pool, rest = _split(table)
+    found = 0
+    for package, at, chead in _types(rest):
+        entry = _entries(rest, at, chead).get(color & 0xFFFF)
+        if package != color >> 24 or rest[at + 8] != color >> 16 & 255 or entry is None:
+            continue
+        size, flags = struct.unpack_from("<HH", rest, entry)
+        if flags & 8:                                   # компактная запись
+            struct.pack_into("<HI", rest, entry + 2, (flags & 0xFF) | 0x1C << 8, argb)
+        else:
+            struct.pack_into("<BI", rest, entry + size + 3, 0x1C, argb)
+        found += 1
+    if not found:
+        raise ValueError(f"нет цвета {color:#x}")
+    return head + pool + bytes(rest)
+
+
+def rename_table(table, name):
+    """Имя пакета внутри таблицы. Если оно не совпадает с пакетом приложения, Honor не скругляет значок."""
+    head, pool, rest = _split(table)
+    raw = name.encode("utf-16-le")
+    if len(raw) > 254:
+        raise ValueError("слишком длинное имя пакета")
+    rest[12:268] = raw.ljust(256, b"\0")
+    return head + pool + bytes(rest)

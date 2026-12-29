@@ -1,32 +1,32 @@
 """Рисует иконки «Зебры» и «Ластика»."""
 from PIL import Image, ImageDraw, ImageChops
 
-import leaf
+import zebra
 
 N = 1728  # 16x от 108dp
-SCALE = 50 / 661  # высота листка 50dp, влезает в круг
+SCALE = 0.68  # dp на клетку рисунка: зебра с ушками влезает в круг
 
 
 def _fit(points):
-    """Из координат логотипа в центр полотна 108x108dp."""
+    """Из координат рисунка в центр полотна 108x108dp."""
     k = N / 108
-    return [((54 + (x - 520) * SCALE) * k, (54 + (y - 518) * SCALE) * k) for x, y in points]
+    return [((54 + (x - zebra.CENTER[0]) * SCALE) * k, (54 + (y - zebra.CENTER[1]) * SCALE) * k) for x, y in points]
 
 
 def glyph():
-    """Маска листка (255 = чернила)."""
+    """Маска зебры (255 = белое)."""
     m = Image.new("L", (N, N), 0)
     d = ImageDraw.Draw(m)
-    for part in leaf.silhouette():
-        d.polygon(_fit(part), fill=255)
-    for part in leaf.stripes():
-        d.polygon(_fit(part), fill=0)
+    for parts, value in ((zebra.body(), 255), (zebra.holes(), 0), (zebra.glints(), 255)):
+        for part in parts:
+            d.polygon(_fit(part), fill=value)
     return m
 
 
 def foreground():
-    im = Image.new("RGBA", (N, N), "white")
-    im.paste((0, 0, 0, 255), (0, 0), glyph())
+    """Передний слой: вокруг зебры прозрачно, фон задан отдельным цветом в build.py."""
+    im = Image.new("RGBA", (N, N), (255, 255, 255, 0))
+    im.putalpha(glyph())
     return im
 
 
@@ -39,7 +39,9 @@ def monochrome():
 def legacy(round_):
     """Старый формат: видимая часть 72dp из 108 плюс маска формы."""
     a = N // 6
-    im = foreground().crop((a, a, N - a, N - a))
+    im = Image.new("RGBA", (N, N), "black")
+    im.alpha_composite(foreground())
+    im = im.crop((a, a, N - a, N - a))
     mask = Image.new("L", im.size, 0)
     d = ImageDraw.Draw(mask)
     box = (0, 0, im.width - 1, im.height - 1)
