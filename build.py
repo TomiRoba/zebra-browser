@@ -25,7 +25,7 @@ import splash  # noqa: E402
 import voice  # noqa: E402
 import zebra  # noqa: E402
 
-VERSION = "1.3.1"
+VERSION = "1.4.0"
 PACKAGE = "app.zebra.browser"
 REPO = "https://github.com/TomiRoba/zebra-browser"
 APK = "Zebra-arm64.apk"     # имя в релизе: по нему приложение скачивает обновление
@@ -129,7 +129,10 @@ def made_in(english):
 
 
 MADE_IN = {0x7F14079A: made_in("Made with ❤️ in Tashkent"), 0x7F1409E6: made_in("in Tashkent"),
-           0x7F1409E9: made_in("Made with love in Tashkent")}
+           0x7F1409E9: made_in("Made with love in Tashkent"),
+           0x7F1407A5: lambda text:             # подсказка в редакторе меню, не длиннее четырёх строк
+               "Нажмите пункт, чтобы скрыть или вернуть. Перетащите за ≡, чтобы переставить. "
+               "Кнопки у адресной строки меняются удержанием." if "Нажмите" in text else text}
 
 
 def relogo(data):
@@ -319,6 +322,85 @@ LOGO_DRAW = """    .locals 9
 """
 
 
+def move(name):
+    """В classes.dex занят весь лимит в 65536 методов, а в classes2.dex место есть."""
+    shutil.move(WORK / f"apk/smali/{name}.smali", WORK / f"apk/smali_classes2/{name}.smali")
+    return WORK / f"apk/smali_classes2/{name}.smali"
+
+
+def tight(path):
+    """Убирает номера строк и пустые строки, чтобы правки не зависели от них."""
+    text = path.read_text(encoding="utf-8")
+    path.write_text(re.sub(r"(?m)^\s*(\.line \d+)?\n", "", text), encoding="utf-8", newline="\n")
+    return path
+
+
+def slots():
+    """Кнопки у адресной строки: к 19 вариантам основы добавляется «Убрать кнопку» (номер 0x13)."""
+    row = tight(move("bh"))
+    patch_once(row, "    const/16 v0, 0x13\n    new-array v0, v0, [I\n", "    const/16 v0, 0x14\n    new-array v0, v0, [I\n")
+    patch_once(row, "        0x0\n        0x1\n        0x2\n", "        0x13\n        0x0\n        0x1\n        0x2\n")
+    patch_once(row, "    const/16 v10, 0x12\n    if-gt v9, v10, :cond_1\n", "    const/16 v10, 0x13\n    if-gt v9, v10, :cond_1\n")
+    for method, field, first in ((".method public static e(I)I\n    .locals 1\n", "sNoneIcon", "v0"),
+                                 (".method public final g(I)I\n    .locals 2\n", "sNoneName", "v0")):
+        patch_once(row, method, method + f"""    const/16 {first}, 0x13
+    if-ne p{0 if "static" in method else 1}, {first}, :zebra_own
+    sget {first}, Lorg/zebra/Slots;->{field}:I
+    return {first}
+    :zebra_own
+""")
+    # На пустом месте остаётся невидимая кнопка: её удерживают, чтобы вернуть что-нибудь на место.
+    alpha = "    :goto_3\n    invoke-virtual {p1, v1}, Landroid/view/View;->setAlpha(F)V\n"
+    patch_once(row, alpha, """    :goto_3
+    const/16 v3, 0x13
+    if-ne p2, v3, :zebra_seen
+    const/4 v1, 0x0
+    :zebra_seen
+    invoke-virtual {p1, v1}, Landroid/view/View;->setAlpha(F)V
+""")
+    patch_once(tight(WORK / "apk/smali/wg.smali"), "    const/16 v13, 0x13\n", "    const/16 v13, 0x14\n")
+    pick = tight(move("rg"))
+    # Обмен местами с такой же кнопкой не нужен: пустых мест может быть несколько.
+    patch_once(pick, "    if-eq v3, v0, :cond_0\n", "    if-eq v3, v0, :cond_0\n    const/16 v4, 0x13\n    if-eq p0, v4, :cond_0\n")
+    patch_once(pick, "    aput p0, v1, v0\n", """    const/4 v4, 0x5
+    aput p0, v1, v0
+    iget-object v0, p1, Lbh;->a:Le23;
+    invoke-static {v0, p0}, Lorg/zebra/Slots;->chosen(Landroid/content/Context;I)V
+""")
+
+
+def menu():
+    """Вместо подсказки, которая сама исчезает, в конце меню всегда есть «Настроить меню»."""
+    path = tight(move("b11"))
+    text, n = re.subn(r'    const-string v3, "Bare\.AppMenu\.EditTipCount"\n.*?    :cond_2f\n', """    const v2, 0x7f0101ee
+    sget v3, Lorg/zebra/Slots;->sMenuName:I
+    sget v4, Lorg/zebra/Slots;->sMenuIcon:I
+    const/4 v5, 0x0
+    invoke-static/range {v0 .. v5}, Lr60;->l(Landroid/content/Context;Lo60;IIIZ)Lorg/chromium/ui/modelutil/PropertyModel;
+    move-result-object v1
+    const/4 v2, 0x1
+    invoke-static {v1, v2}, Lr60;->o(Lorg/chromium/ui/modelutil/PropertyModel;Z)Li99;
+    move-result-object v1
+    invoke-virtual {v9, v1}, Lqy8;->H(Ljava/lang/Object;)V
+    :cond_2f
+""", path.read_text(encoding="utf-8"), flags=re.S)
+    if n != 1:
+        sys.exit("подсказка меню не найдена")
+    path.write_text(text, encoding="utf-8", newline="\n")
+    # Два вида меню, в каждом свой рисовальщик ручек «≡»: названия не должны под них заезжать.
+    for name, code in (("s50", """    invoke-virtual {v0}, Lt50;->b()Z
+    move-result v1
+    iget-object v2, v0, Lt50;->q:Landroid/widget/ListView;
+"""), ("t91", """    invoke-virtual {v0}, Lu91;->b()Z
+    move-result v1
+    iget-object v2, v0, Lu91;->R:Lv91;
+    iget-object v2, v2, Lv91;->b:Landroid/widget/ListView;
+""")):
+        head = code[:code.index("    iget-object")]
+        patch_once(tight(WORK / f"apk/smali_classes2/{name}.smali"), head,
+                   code + "    invoke-static {v2, v1}, Lorg/zebra/Slots;->handles(Landroid/widget/ListView;Z)V\n")
+
+
 def dex():
     apktool = "tools/apktool_3.0.3.jar"
     stamp = WORK / "dex.stamp"
@@ -330,8 +412,9 @@ def dex():
             shutil.rmtree(WORK / "apk" / d)
         anchor = "    :cond_4\n    sget-object v1, Lqh1;->d0:Ljava/util/Set;\n"
         patch_once(WORK / "apk/smali/wlc.smali", anchor, anchor.replace(":cond_4\n", ":cond_4\n" + HOOK))
-        # В classes.dex занят весь лимит в 65536 методов, а в classes2.dex место есть.
-        shutil.move(WORK / "apk/smali/wlc.smali", WORK / "apk/smali_classes2/wlc.smali")
+        move("wlc")
+        slots()
+        menu()
         # Обновления берём из своего репозитория; нажатие сразу скачивает APK.
         old = "https://github.com/BareBrowser/bare-browser/releases"
         latest = f"{REPO}/releases/latest/download/{APK}"

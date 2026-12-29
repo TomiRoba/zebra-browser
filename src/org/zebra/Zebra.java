@@ -2,6 +2,7 @@ package org.zebra;
 
 import android.animation.ValueAnimator;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PathMeasure;
@@ -47,21 +48,29 @@ public final class Zebra {
         sLastDraw = now;
         boolean moving = ValueAnimator.areAnimatorsEnabled();
         long time = moving ? now - sStart : GROWN;
-        canvas.save();
-        canvas.translate(bounds.left, bounds.top);
-        canvas.scale(bounds.width() / width, bounds.height() / height);
-        canvas.translate(x, y);
-        canvas.scale(scale, scale);
-        canvas.translate(520.5f, 518.3f);
-        canvas.scale(8, 8);
-        canvas.translate(-50, -48.5f);
-        canvas.rotate(2.8f * sway, 50, 88);
-        paint(canvas, time);
-        canvas.restore();
+        Matrix place = new Matrix();
+        place.setTranslate(bounds.left, bounds.top);
+        place.preScale(bounds.width() / width, bounds.height() / height);
+        place.preTranslate(x, y);
+        place.preScale(scale, scale);
+        place.preTranslate(520.5f, 518.3f);
+        place.preScale(8, 8);
+        place.preTranslate(-50, -48.5f);
+        place.preRotate(2.8f * sway, 50, 88);
+        if (!Hold.draws(self, place)) {
+            canvas.save();
+            canvas.concat(place);
+            paint(canvas, time, 0);
+            canvas.restore();
+        }
         if (moving) next(self, time);
     }
 
-    private static void paint(Canvas canvas, long time) {
+    /** Время, когда зебра уже нарисована и ничем не шевелит. */
+    static final long CALM = GROWN;
+
+    /** disguise: насколько зебра собралась в инкогнито, от 0 до 1 (см. Hold). */
+    static void paint(Canvas canvas, long time, float disguise) {
         long phase = time >= BLINK_EVERY ? time % BLINK_EVERY : Long.MAX_VALUE;
         float twitch = phase < TWITCH ? (float) Math.sin(2 * Math.PI * phase / TWITCH) * 9 : 0;
         float blink = phase < BLINK ? 1 - 0.9f * (float) Math.sin(Math.PI * phase / BLINK) : 1;
@@ -91,8 +100,8 @@ public final class Zebra {
             line.setStrokeWidth(WIDTH + 2 * rim);
             fill.setColor(color);
             canvas.drawPath(drawn, line);
-            ear(canvas, fill, 36, -14 + twitch, Leaf.out((time - EARS) / (float) POP), rim);
-            ear(canvas, fill, 64, 14 + twitch, Leaf.out((time - EARS - 80) / (float) POP), rim);
+            ear(canvas, fill, 36, -14 + twitch - 24 * Leaf.out(disguise * 1.6f), Leaf.out((time - EARS) / (float) POP), rim);
+            ear(canvas, fill, 64, 14 + twitch + 24 * Leaf.out(disguise * 1.6f), Leaf.out((time - EARS - 80) / (float) POP), rim);
         }
 
         float open = Leaf.out((time - EYES) / (float) POP);
@@ -108,6 +117,62 @@ public final class Zebra {
             canvas.drawCircle(x, 37, EYE, fill);
             fill.setColor(0xFFFFFFFF);
             canvas.drawCircle(x + EYE * 0.32f, 37 - EYE * 0.35f, EYE * 0.32f, fill);
+            canvas.restore();
+        }
+        if (disguise > 0) disguise(canvas, line, fill, disguise);
+    }
+
+    /** Сверху по очереди опускаются очки и шляпа. */
+    private static void disguise(Canvas canvas, Paint line, Paint fill, float part) {
+        float glasses = Leaf.out((part - 0.2f) / 0.3f), hat = Leaf.out((part - 0.52f) / 0.3f);
+        if (glasses > 0) {
+            canvas.save();
+            canvas.translate(0, -34 * (1 - glasses));
+            int alpha = (int) (255 * glasses);
+            line.setColor(0xFF000000);
+            line.setAlpha(alpha);
+            line.setStrokeWidth(2.4f);
+            canvas.drawLine(28, 34.5f, 72, 34.5f, line);
+            for (int x = 41; x <= 59; x += 18) {
+                fill.setColor(0xFF000000);
+                fill.setAlpha(alpha);
+                canvas.drawRoundRect(x - 7.2f, 33.5f, x + 7.2f, 43.5f, 4.6f, 4.6f, fill);
+                line.setColor(0xFFFFFFFF);
+                line.setAlpha(alpha);
+                line.setStrokeWidth(1.3f);
+                canvas.drawLine(x - 3.6f, 39.5f, x - 0.8f, 36.4f, line);
+            }
+            canvas.restore();
+        }
+        if (hat > 0) {
+            canvas.save();
+            canvas.translate(0, -40 * (1 - hat));
+            canvas.rotate(-7 * hat, 50, 24);
+            Path crown = new Path();
+            crown.moveTo(37.5f, 24);
+            crown.lineTo(41, 7.5f);
+            crown.quadTo(42, 3.5f, 46, 5);
+            crown.quadTo(50, 6.8f, 54, 5);
+            crown.quadTo(58, 3.5f, 59, 7.5f);
+            crown.lineTo(62.5f, 24);
+            crown.close();
+            int alpha = (int) (255 * hat);
+            line.setStrokeWidth(2 * RIM);
+            line.setColor(0xFF000000);
+            line.setAlpha(alpha);
+            canvas.drawPath(crown, line);
+            line.setStrokeWidth(5 + 2 * RIM);
+            canvas.drawLine(27, 25, 73, 25, line);
+            fill.setColor(0xFFFFFFFF);
+            fill.setAlpha(alpha);
+            canvas.drawPath(crown, fill);
+            line.setColor(0xFFFFFFFF);
+            line.setAlpha(alpha);
+            line.setStrokeWidth(5);
+            canvas.drawLine(27, 25, 73, 25, line);
+            fill.setColor(0xFF000000);
+            fill.setAlpha(alpha);
+            canvas.drawRect(38.4f, 17.5f, 61.6f, 20.5f, fill);
             canvas.restore();
         }
     }

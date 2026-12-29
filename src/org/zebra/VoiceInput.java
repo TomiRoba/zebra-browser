@@ -22,7 +22,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -39,13 +38,13 @@ import org.json.JSONObject;
 
 /** Окно голосового ввода. Отвечает так же, как системное ACTION_RECOGNIZE_SPEECH, но слушает сама «Зебра». */
 public final class VoiceInput extends Activity {
-    private static final int RATE = 16000, STEP = RATE / 10, WHITE = 0xFFFFFFFF, MUTED = 0xFFA8A8A8, CARD = 0xFF1C1C1C;
+    private static final int RATE = 16000, STEP = RATE / 10, WHITE = 0xFFFFFFFF, MUTED = 0xFFA8A8A8;
     private static final int SILENCE = 80, LIMIT = 600;         // в шагах по 0,1 с
 
     /** SURE: после стольких секунд речи язык больше не перепроверяем. Короче SHORT и с уверенностью ниже DOUBT он ненадёжен. */
     private static final float SURE = 4, SHORT = 1.5f, DOUBT = 0.2f;
 
-    /** Одно прослушивание или скачивание; старое отменяется при смене языка. */
+    /** Одно прослушивание или скачивание; старое отменяется при новом. */
     private static final class Job {
         volatile boolean cancelled, enough;
     }
@@ -53,7 +52,6 @@ public final class VoiceInput extends Activity {
     private Job job = new Job();
     private TextView status, text;
     private ImageView mic;
-    private LinearLayout chips;
     private Runnable tap;
     private float dp;
 
@@ -111,57 +109,29 @@ public final class VoiceInput extends Activity {
         });
         p = new LinearLayout.LayoutParams(px(76), px(76));
         p.topMargin = px(24);
-        p.bottomMargin = px(28);
+        p.bottomMargin = px(16);
         panel.addView(mic, p);
-        HorizontalScrollView side = new HorizontalScrollView(this);
-        side.setHorizontalScrollBarEnabled(false);
-        chips = new LinearLayout(this);
-        side.addView(chips);
-        panel.addView(side);
         setContentView(root);
         root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
-    }
-
-    private void languages(String now) {
-        chips.removeAllViews();
-        for (int i = 0; i < Speech.LANGS.length; i++) {
-            String lang = Speech.LANGS[i];
-            boolean on = lang.equals(now);
-            TextView chip = label(15, on ? 0xFF000000 : WHITE);
-            chip.setText(i == 0 ? getString(R.string.bar_auto) : Speech.NAMES[i]);
-            chip.setPadding(px(16), 0, px(16), 0);
-            chip.setBackground(round(on ? WHITE : CARD, 22));
-            chip.setSelected(on);
-            chip.setOnClickListener(v -> {
-                if (on) return;
-                Speech.lang(this, lang);
-                prepare();
-            });
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, px(44));
-            p.setMarginEnd(px(8));
-            chips.addView(chip, p);
-        }
     }
 
     /** Проверяет модель и разрешение, затем слушает. */
     private void prepare() {
         job.cancelled = true;
         job = new Job();
-        String lang = Speech.lang(this);
-        languages(lang);
         text.setText("");
         mic.setAlpha(1f);
         mic.animate().cancel();
         mic.setScaleX(1);
         mic.setScaleY(1);
-        int size = Speech.missing(this, lang);
+        int size = Speech.missing(this);
         if (size > 0) {
-            say(R.string.voice_offline, getString(R.string.voice_download, Math.round(size / 1048576f)), R.drawable.ic_download, () -> download(lang));
+            say(R.string.voice_offline, getString(R.string.voice_download, Math.round(size / 1048576f)), R.drawable.ic_download, this::download);
         } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             say(R.string.voice_allow, "", R.drawable.ic_voice, this::ask);
             ask();
         } else {
-            listen(lang);
+            listen();
         }
     }
 
@@ -188,19 +158,19 @@ public final class VoiceInput extends Activity {
         tap = action;
     }
 
-    private void download(String lang) {
+    private void download() {
         Job mine = job;
         say(R.string.voice_loading, "0%", R.drawable.ic_download, null);
         mic.setAlpha(0.4f);
         new Thread(() -> {
             try {
-                Speech.download(this, lang, percent -> show(mine, () -> text.setText(percent + "%")), () -> mine.cancelled);
+                Speech.download(this, percent -> show(mine, () -> text.setText(percent + "%")), () -> mine.cancelled);
                 show(mine, this::prepare);
             } catch (Exception e) {
                 Log.w("Zebra", "voice model", e);
                 show(mine, () -> {
                     mic.setAlpha(1f);
-                    say(R.string.voice_no_network, "", R.drawable.ic_download, () -> download(lang));
+                    say(R.string.voice_no_network, "", R.drawable.ic_download, this::download);
                 });
             }
         }, "zebra-voice-model").start();
@@ -212,13 +182,13 @@ public final class VoiceInput extends Activity {
         });
     }
 
-    private void listen(String lang) {
+    private void listen() {
         Job mine = job;
         say(R.string.bar_say, "", R.drawable.ic_voice, () -> mine.enough = true);
         new Thread(() -> {
             String said = null;
             try {
-                said = recognize(mine, lang);
+                said = recognize(mine);
             } catch (Exception | LinkageError e) {
                 Log.e("Zebra", "voice", e);
             }
@@ -240,14 +210,13 @@ public final class VoiceInput extends Activity {
 
     /** Слушает до конца фразы и возвращает текст. */
     @SuppressLint("MissingPermission")
-    private String recognize(Job mine, String lang) throws Exception {
+    private String recognize(Job mine) throws Exception {
         System.loadLibrary("zebravoice");
-        boolean auto = lang.equals(Speech.AUTO);
         AudioManager sound = getSystemService(AudioManager.class);
         AudioFocusRequest quiet = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE).build();
         AudioRecord record = null;
         long guess = 0;
-        Listener ear = new Listener(auto ? Speech.last(this) : lang);
+        Listener ear = new Listener(Speech.last(this));
         try {
             // Пишем сразу, с запасом в 10 секунд: слова, сказанные во время загрузки модели, не пропадут.
             record = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO,
@@ -256,8 +225,8 @@ public final class VoiceInput extends Activity {
             sound.requestAudioFocus(quiet);
             record.startRecording();
             ear.open();
-            if (auto) guess = Speech.loadGuess(Speech.guess(this).getPath(), Speech.pauses(this).getPath());
-            boolean known = !auto, heard = false;
+            guess = Speech.loadGuess(Speech.guess(this).getPath(), Speech.pauses(this).getPath());
+            boolean known = false, heard = false;
             for (int step = 1; step <= LIMIT && !mine.cancelled && !mine.enough; step++) {
                 int n = record.read(ear.pcm, ear.count, STEP, AudioRecord.READ_BLOCKING);
                 if (n <= 0) throw new IllegalStateException("read " + n);
@@ -268,28 +237,20 @@ public final class VoiceInput extends Activity {
                 ear.count += n;
                 ear.push(ear.count - n, n);
                 // Первые секунды язык уточняется, пока его не станет слышно уверенно.
-                if (auto && step % 3 == 0 && ear.speech < SURE) {
+                if (step % 3 == 0 && ear.speech < SURE) {
                     ear.check(guess, false);
                     if (!known && ear.speech >= 1) known = true;
                 }
                 String now = ear.text();
                 heard |= !now.isEmpty();
-                if (known) {
-                    String name = auto ? Speech.name(ear.lang) : null;
-                    show(mine, () -> {
-                        text.setText(now);
-                        if (name != null) status.setText(name);
-                    });
-                }
+                if (known) show(mine, () -> text.setText(now));
                 if (ear.ended && ear.said.length() > 0) break;          // текст приходит чуть позже сигнала о конце
                 if (step >= SILENCE && !heard) break;
             }
             if (mine.cancelled) return "";
             record.stop();
-            if (auto) {
-                ear.check(guess, true);                 // по всей фразе язык слышно лучше всего
-                Speech.last(this, ear.lang);
-            }
+            ear.check(guess, true);                     // по всей фразе язык слышно лучше всего
+            Speech.last(this, ear.lang);
             ear.finish();
             // Поисковику точка в конце не нужна.
             return Speech.spell(ear.lang, ear.said.toString().trim()).replaceAll("[.…]+$", "");
@@ -343,11 +304,11 @@ public final class VoiceInput extends Activity {
 
         /** Слушает, какой это язык; если другой, распознаёт фразу заново с начала. */
         void check(long guess, boolean last) throws IOException, JSONException {
-            String choices = Speech.choices(VoiceInput.this), now = Speech.guess(guess, pcm, count, choices, sure, false);
+            String now = Speech.guess(guess, pcm, count, Speech.CHOICES, sure, false);
             speech = sure[1];
             if (speech < SHORT && sure[0] < DOUBT) {
                 if (!last) return;
-                now = Speech.guess(guess, pcm, count, choices, sure, true);
+                now = Speech.guess(guess, pcm, count, Speech.CHOICES, sure, true);
             }
             if (now == null || now.equals(lang)) return;
             Speech.close(session);
