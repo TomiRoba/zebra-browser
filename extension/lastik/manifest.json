@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Ластик",
   "description": "Стирает историю, кэш, куки и загрузки: сам или одной кнопкой.",
-  "version": "1.0",
+  "version": "1.1",
   "minimum_chrome_version": "116",
   "permissions": ["browsingData", "storage", "alarms"],
   "background": { "service_worker": "background.js", "type": "module" },

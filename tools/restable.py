@@ -230,3 +230,65 @@ def edit_pak(data, fn):
             changed += new != raw
             body += new
     return data[:12] + table + alias + body, changed
+
+
+def _split(table):
+    head = struct.unpack_from("<H", table, 2)[0]
+    size = struct.unpack_from("<I", table, head + 4)[0]
+    return table[:head], table[head:head + size], bytearray(table[head + size:])
+
+
+def _types(packages):
+    """Все ResTable_type в пакетах: (номер пакета, начало, размер заголовка)."""
+    i = 0
+    while i < len(packages):
+        _, head, size = struct.unpack_from("<HHI", packages, i)
+        j = i + head
+        while j < i + size:
+            kind, chead, csize = struct.unpack_from("<HHI", packages, j)
+            if kind == 0x0201:
+                yield packages[i + 8], j, chead
+            j += csize
+        i += size
+
+
+def set_parent(table, style, parent):
+    """Меняет родителя стиля."""
+    head, pool, rest = _split(table)
+    for package, at, chead in _types(rest):
+        entry = _entries(rest, at, chead).get(style & 0xFFFF)
+        if package == style >> 24 and rest[at + 8] == style >> 16 & 255 and entry is not None:
+            struct.pack_into("<I", rest, entry + 8, parent)
+    return head + pool + bytes(rest)
+
+
+def merge(table, other):
+    """Дописывает к таблице пакеты из другой таблицы вместе с их строками."""
+    head, pool, rest = _split(table)
+    _, add_pool, add = _split(other)
+    first = struct.unpack_from("<I", pool, 8)[0]
+    shift = lambda kind, data: (kind, data + first) if kind == 3 else None
+    for _, at, chead in _types(add):
+        _recolor_type(add, at, chead, shift)
+    pool = _append(pool, pool_strings(add_pool))
+    count = struct.unpack_from("<I", head, 8)[0] + struct.unpack_from("<I", other, 8)[0]
+    body = pool + bytes(rest) + bytes(add)
+    return head[:4] + struct.pack("<II", len(head) + len(body), count) + head[12:] + body
+
+
+def _append(chunk, strings):
+    """Дописывает строки в конец пула."""
+    _, head, _, count, styles, flags, start, style_start = struct.unpack("<HHIIIIII", chunk[:28])
+    end = style_start if styles else len(chunk)
+    data, offs = bytearray(chunk[start:end]), []
+    for s in strings:
+        offs.append(len(data))
+        units = len(s.encode("utf-16-le")) // 2
+        raw = s.encode("utf-8" if flags & 0x100 else "utf-16-le")
+        data += _enc8(units) + _enc8(len(raw)) + raw + b"\0" if flags & 0x100 else _enc16(units) + raw + b"\0\0"
+    data += b"\0" * (-len(data) % 4)
+    more = 4 * len(strings)
+    body = (chunk[head:head + 4 * count] + struct.pack(f"<{len(offs)}I", *offs)
+            + chunk[head + 4 * count:head + 4 * (count + styles)] + data + (chunk[style_start:] if styles else b""))
+    return struct.pack("<HHIIIIII", 1, head, head + len(body), count + len(strings), styles, flags & ~1, start + more,
+                       start + more + len(data) if styles else 0) + body

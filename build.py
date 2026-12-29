@@ -21,8 +21,9 @@ sys.stderr.reconfigure(encoding="utf-8")
 import icon  # noqa: E402
 import leaf  # noqa: E402
 import restable  # noqa: E402
+import splash  # noqa: E402
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 PACKAGE = "app.zebra.browser"
 REPO = "https://github.com/TomiRoba/zebra-browser"
 APK = "Zebra-arm64.apk"     # имя в релизе: по нему приложение скачивает обновление
@@ -291,19 +292,31 @@ def logo_code(path):
         text, n = re.subn('"' + re.escape(old) + '[^"]*"', '"' + new + '"', text)
         if n != 1:
             sys.exit("логотип в коде не найден")
-    arrays = {"-0x8c3206": -0x1000000, "-0xc1930d": -0x1}
-    for first, color in arrays.items():
-        block = re.search(r"\.array-data 4\n\s+" + first + r".*?\.end array-data", text, re.S)
-        text = text.replace(block[0], re.sub(r"-0x[0-9a-f]{6}", hex(color), block[0]))
-    # Инкогнито: тот же лист, полосы чуть темнее.
-    for old, new in (("-0x59371a", "-0x1000000"), ("-0x9a8451", "-0x1000000"),
-                     ("-0x998147", "-0x333334"), ("-0x4e2b14", "-0x333334"),
-                     # Обе части листа качаются вместе.
-                     ("-0x3fa66666", "0x40333333"), ("0x3c75c28f", "0x3c449ba6")):
-        if not re.search(re.escape(old) + r"\b", text):
-            sys.exit(f"логотип: нет значения {old}")
-        text = re.sub(re.escape(old) + r"\b.*", new, text)
-    path.write_text(text, encoding="utf-8", newline="\n")
+    # Рисует теперь src/org/zebra/Leaf.java: листок растёт и подмигивает.
+    text, n = re.subn(r"(\.method public final draw\(Landroid/graphics/Canvas;\)V\n).*?(\.end method)",
+                      lambda m: m[1] + LEAF_DRAW + m[2], text, count=1, flags=re.S)
+    if n != 1:
+        sys.exit("рисование логотипа не найдено")
+    path.unlink()
+    (WORK / "apk/smali_classes2/y01.smali").write_text(text, encoding="utf-8", newline="\n")
+
+
+LEAF_DRAW = """    .locals 10
+    move-object v0, p1
+    move-object v1, p0
+    iget-object v2, p0, Ly01;->x:Landroid/graphics/drawable/Drawable;
+    sget-object v3, Lh14;->a:Landroid/content/Context;
+    invoke-virtual {v3}, Landroid/content/Context;->getAssets()Landroid/content/res/AssetManager;
+    move-result-object v3
+    iget v4, p0, Ly01;->q:F
+    iget v5, p0, Ly01;->r:F
+    iget v6, p0, Ly01;->s:F
+    iget v7, p0, Ly01;->t:F
+    iget v8, p0, Ly01;->u:F
+    iget v9, p0, Ly01;->C:F
+    invoke-static/range {v0 .. v9}, Lorg/zebra/Leaf;->draw(Landroid/graphics/Canvas;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/content/res/AssetManager;FFFFFF)V
+    return-void
+"""
 
 
 def dex():
@@ -413,6 +426,25 @@ def keys():
         run("openssl", "genrsa", "-out", KEYS / "lastik.pem", "2048")
 
 
+MAIN_THEME = 0x7F150492
+
+
+def launch_theme(manifest, theme):
+    """Главному окну — тема с анимированной заставкой (она наследует прежнюю)."""
+    found = []
+
+    def choose(attrs, _):
+        if attrs.get("theme") != (restable.REFERENCE, MAIN_THEME):
+            return {}
+        found.append(1)
+        return {"theme": (restable.REFERENCE, theme)}
+
+    manifest = restable.set_attrs(manifest, choose)
+    if not found:
+        sys.exit("тема главного окна не найдена")
+    return manifest
+
+
 def main():
     for path, sha in ((BASE, BASE_SHA), (UBLOCK, UBLOCK_SHA), (COOKIES, COOKIES_SHA)):
         check(path, sha)
@@ -420,7 +452,9 @@ def main():
     OUT.mkdir(exist_ok=True)
     keys()
     replace = {**dex(), **icons(), "assets/bare/ublock_origin.crx": UBLOCK.read_bytes()}
-    extra = {"classes3.dex": replace.pop("classes3.dex"), **extensions()}
+    shutil.rmtree(WORK / "splash", ignore_errors=True)
+    splash_files, splash_table, splash_theme = splash.build(WORK / "splash", BT / "aapt2.exe", ANDROID_JAR, MAIN_THEME)
+    extra = {"classes3.dex": replace.pop("classes3.dex"), **extensions(), **splash_files}
     stats = {"manifest": 0, "strings": 0, "colors": 0, "pak": 0, "logo": 0}
     raw = WORK / "raw.apk"
     with zipfile.ZipFile(BASE) as src, zipfile.ZipFile(raw, "w") as dst:
@@ -433,9 +467,11 @@ def main():
                 data = src.read(info)
                 if name == "AndroidManifest.xml":
                     data, n = restable.edit_xml(restable.set_attrs(data, set_version), rename_package)
+                    data = launch_theme(data, splash_theme)
                     stats["manifest"] += n
                 elif name == "resources.arsc":
                     data, n, c = restable.edit_table(data, rename, gray, MADE_IN)
+                    data = restable.merge(data, splash_table)
                     stats["strings"] += n
                     stats["colors"] += c
                 elif name.startswith("res/") and data[:4] == b"\x03\0\x08\0":

@@ -1,18 +1,22 @@
 package org.zebra;
 
+import android.animation.ValueAnimator;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.os.SystemClock;
 import android.view.View;
-import java.io.InputStream;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /** Ташкент в полоску: купол Чорсу, телебашня, медресе и листки «Зебры» вместо деревьев. */
 public final class Skyline {
     private static final float W = 400, H = 136, GROUND = 122;
-    private static Path sLeaf;
-    private static Path sVeins;
+    /** Здания поднимаются по очереди. */
+    private static final long STEP = 110, RISE = 620, DONE = 1900;
+    private static final Map<View, Long> STARTS = new WeakHashMap<>();
 
     private Skyline() {}
 
@@ -25,11 +29,21 @@ public final class Skyline {
         canvas.save();
         canvas.translate((view.getWidth() - W * scale) / 2, view.getHeight() - H * scale);
         canvas.scale(scale, scale);
-        dome(canvas, ink, gap);
-        tower(canvas, ink);
-        madrasah(canvas, ink, gap);
-        for (float[] tree : new float[][] {{22, 40}, {172, 34}, {246, 38}, {378, 44}}) {
-            tree(view, canvas, ink, gap, tree[0], tree[1]);
+        long time = time(view);
+        for (int i = 0; i < 3; i++) {
+            float up = Leaf.out((time - i * STEP) / (float) RISE);
+            canvas.save();
+            canvas.clipRect(0, 0, W, GROUND);
+            canvas.translate(0, (1 - up) * GROUND);
+            if (i == 0) dome(canvas, ink, gap);
+            if (i == 1) tower(canvas, ink);
+            if (i == 2) madrasah(canvas, ink, gap);
+            canvas.restore();
+        }
+        float[][] trees = {{22, 40}, {172, 34}, {246, 38}, {378, 44}};
+        for (int i = 0; i < trees.length; i++) {
+            tree(view, canvas, ink.getColor(), gap.getColor(), trees[i][0], trees[i][1],
+                    time - 300 - i * 80L);
         }
         canvas.drawRect(0, GROUND, W, GROUND + 2, ink);
         // Пешеходная «зебра».
@@ -43,6 +57,15 @@ public final class Skyline {
             canvas.drawPath(stripe, ink);
         }
         canvas.restore();
+        if (time < DONE) view.postInvalidateOnAnimation();
+    }
+
+    private static long time(View view) {
+        if (!ValueAnimator.areAnimatorsEnabled()) return DONE;
+        long now = SystemClock.uptimeMillis();
+        Long start = STARTS.get(view);
+        if (start == null) STARTS.put(view, start = now);
+        return Math.min(DONE, now - start);
     }
 
     private static Paint paint(int color) {
@@ -113,42 +136,17 @@ public final class Skyline {
         c.drawPath(a, p);
     }
 
-    private static void tree(View view, Canvas c, Paint ink, Paint gap, float x, float height) {
-        if (sLeaf == null) {
-            try (InputStream in = view.getContext().getAssets().open("zebra/leaf.txt")) {
-                String[] parts = new String(in.readAllBytes(), "UTF-8").split("\n");
-                sVeins = parse(parts[1]);
-                sLeaf = parse(parts[0]);
-            } catch (Exception e) {
-                return;
-            }
-        }
-        c.drawRect(x - 1, GROUND - 8, x + 1, GROUND, ink);
+    private static void tree(View view, Canvas c, int ink, int gap, float x, float height, long time) {
+        if (time <= 0 || !Leaf.load(view.getContext().getAssets())) return;
+        Paint trunk = paint(ink);
+        c.drawRect(x - 1, GROUND - 8, x + 1, GROUND, trunk);
         c.save();
         // Черешок листка стоит в точке (235, 840.7), сам лист наклонён примерно на 41°.
         c.translate(x, GROUND - 6);
         c.scale(height / 861, height / 861);
         c.rotate(-41.5f);
         c.translate(-235, -840.7f);
-        c.drawPath(sLeaf, ink);
-        c.drawPath(sVeins, gap);
+        Leaf.paint(c, time, 0, ink, gap);
         c.restore();
-    }
-
-    /** Понимает только «M x y L x y … Z»: так пишет tools/leaf.py. */
-    private static Path parse(String svg) {
-        Path path = new Path();
-        String[] t = svg.trim().split("\\s+");
-        for (int i = 0; i < t.length; i++) {
-            if (t[i].equals("Z")) {
-                path.close();
-                continue;
-            }
-            float x = Float.parseFloat(t[i + 1]);
-            float y = Float.parseFloat(t[i + 2]);
-            if (t[i].equals("M")) path.moveTo(x, y); else path.lineTo(x, y);
-            i += 2;
-        }
-        return path;
     }
 }

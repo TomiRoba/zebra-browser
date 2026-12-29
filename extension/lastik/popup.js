@@ -49,18 +49,64 @@ $('add').onsubmit = (event) => {
   showSites();
 };
 
-$('clean').onclick = async () => {
-  $('clean').disabled = true;
+// Стирание нельзя отменить, поэтому кнопку нужно подержать.
+const HOLD_MS = 900;
+const IDLE = 'Удерживайте, чтобы стереть';
+let holdTimer = 0;
+let busy = false;
+let labelTimer = 0;
+
+function setLabel(text) {
+  const label = $('label');
+  clearTimeout(labelTimer);
+  label.classList.add('swap');
+  labelTimer = setTimeout(() => { label.textContent = text; label.classList.remove('swap'); }, 120);
+}
+
+async function run() {
+  if (busy) return;
+  busy = true;
   $('status').textContent = 'Стираю…';
   try {
-    if (await clean('manual')) await showLast();
-    else $('status').textContent = 'Отметьте, что стирать';
+    if (await clean('manual')) {
+      $('clean').classList.add('done');
+      setLabel('✓ Стёрто');
+      await showLast();
+      await new Promise((r) => setTimeout(r, 1500));
+    } else {
+      $('status').textContent = 'Отметьте, что стирать';
+    }
   } catch (error) {
     $('status').textContent = 'Не получилось: ' + error.message;
   } finally {
-    $('clean').disabled = false;
+    $('clean').classList.remove('done', 'holding');
+    setLabel(IDLE);
+    busy = false;
   }
-};
+}
+
+function press() {
+  if (busy || holdTimer) return;
+  $('clean').classList.add('holding');
+  setLabel('Держите…');
+  holdTimer = setTimeout(() => { holdTimer = 0; run(); }, HOLD_MS);
+}
+
+function release() {
+  if (!holdTimer) return;
+  clearTimeout(holdTimer);
+  holdTimer = 0;
+  $('clean').classList.remove('holding');
+  setLabel(IDLE);
+}
+
+$('clean').onpointerdown = (e) => { if (e.button === 0) press(); };
+for (const type of ['pointerup', 'pointerleave', 'pointercancel', 'blur']) $('clean').addEventListener(type, release);
+$('clean').oncontextmenu = (e) => e.preventDefault();
+$('clean').onkeydown = (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); press(); } };
+$('clean').onkeyup = release;
+// Экранный диктор нажимает без касания: у такого щелчка нет удержания.
+$('clean').onclick = (e) => { if (e.detail === 0 && !holdTimer) run(); };
 
 showSites();
 showLast();

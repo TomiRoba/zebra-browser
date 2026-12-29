@@ -4,9 +4,18 @@
 body { margin:0; min-width:300px; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui,sans-serif; accent-color:var(--fg); }
 main { padding:16px; max-width:480px; margin:auto; }
 button { font:inherit; min-height:44px; padding:0 16px; border:1px solid var(--fg); border-radius:8px; background:var(--bg); color:var(--fg); }
-#clean { width:100%; min-height:56px; font-weight:700; font-size:18px; background:var(--fg); color:var(--bg); }
-button:active { opacity:.7; }
-button:disabled { opacity:.5; }
+#clean { position:relative; overflow:hidden; width:100%; min-height:56px; font-weight:700; font-size:18px; touch-action:manipulation; user-select:none; -webkit-user-select:none; transition:transform .16s ease-out; }
+#clean.holding { transform:scale(.98); }
+/* Заливка идёт слева, пока кнопку держат, и быстро уходит, если отпустить. */
+#fill { position:absolute; inset:0; background:repeating-linear-gradient(115deg,var(--fg) 0 14px,var(--mute) 14px 20px); clip-path:inset(0 100% 0 0); transition:clip-path .2s ease-out; }
+.holding #fill { clip-path:inset(0); transition:clip-path .9s linear; }
+.done #fill { clip-path:inset(0); background:var(--fg); }
+#label { position:relative; display:inline-block; padding:4px 12px; border-radius:6px; background:var(--bg); transition:opacity .15s ease-out, transform .15s ease-out; }
+.done #label { background:none; color:var(--bg); }
+#label.swap { opacity:0; transform:translateY(6px); }
+@media (prefers-reduced-motion: reduce) { #clean, #label { transition:none; } #clean.holding { transform:none; } #label.swap { transform:none; } }
+button:not(#clean):active { opacity:.7; }
+button:not(#clean):disabled { opacity:.5; }
 #status { margin:8px 0 0; min-height:1.4em; color:var(--mute); font-size:14px; }
 fieldset { border:0; border-top:1px solid var(--line); margin:16px 0 0; padding:12px 0 0; }
 legend { padding:0; float:left; width:100%; font-weight:700; margin-bottom:4px; }
