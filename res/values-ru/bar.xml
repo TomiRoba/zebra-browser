@@ -50,8 +50,18 @@
     <string name="jump_title">Двойной тап листает страницы</string>
     <string name="jump_on">Расширение «Прыжок»</string>
     <string name="jump_note">Два тапа по пустому месту: справа следующая страница сайта, слева предыдущая. Работает и в инкогнито.</string>
+    <string name="anchor_title">Защита от перебросов</string>
+    <string name="anchor_on">Расширение «Якорь»</string>
+    <string name="anchor_note">Реклама не сможет перекинуть вас на другой сайт или открыть лишнюю вкладку. Если переход был нужен, нажмите «Перейти» в сообщении внизу. Работает и в инкогнито.</string>
     <string name="jump_restart">Изменение сработает после перезапуска браузера. Вкладки инкогнито закроются.</string>
     <string name="jump_now">Перезапустить</string>
     <string name="jump_later">Позже</string>
+    <string name="panel_menu">Меню и настройки</string>
+    <string name="lock_title">Замок на закладках</string>
+    <string name="lock_on">Открывать по отпечатку пальца</string>
+    <string name="lock_note">Если палец не подошёл, можно ввести код экрана телефона.</string>
+    <string name="lock_none">В телефоне не настроены ни отпечаток, ни код экрана, поэтому закладки открываются без проверки.</string>
+    <string name="lock_open">Открыть закладки</string>
+    <string name="lock_off">Снять замок с закладок</string>
     <string name="menu_edit">Настроить меню</string>
 </resources>

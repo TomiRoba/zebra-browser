@@ -70,9 +70,19 @@
     <string name="jump_title">Double tap turns pages</string>
     <string name="jump_on">Jump extension</string>
     <string name="jump_note">Two taps on an empty spot: next page of the site on the right, previous on the left. Works in incognito too.</string>
+    <string name="anchor_title">Ad redirect protection</string>
+    <string name="anchor_on">Anchor extension</string>
+    <string name="anchor_note">Sites and ads cannot send you to another site or open extra tabs without a link you tapped. If the redirect was needed, tap Open in the message. Works in incognito too.</string>
     <string name="jump_restart">The change takes effect after the browser restarts. Incognito tabs will close.</string>
     <string name="jump_now">Restart</string>
     <string name="jump_later">Later</string>
+    <string name="panel_menu">Menu and settings</string>
+    <string name="lock_title">Bookmarks lock</string>
+    <string name="lock_on">Open with a fingerprint</string>
+    <string name="lock_note">If the fingerprint does not match, you can use your screen lock.</string>
+    <string name="lock_none">This phone has no fingerprint or screen lock set up, so bookmarks open without a check.</string>
+    <string name="lock_open">Open bookmarks</string>
+    <string name="lock_off">Remove the bookmarks lock</string>
     <string name="menu_edit">Customize menu</string>
     <item type="id" name="zebra_hold" />
     <item type="id" name="zebra_padding" />

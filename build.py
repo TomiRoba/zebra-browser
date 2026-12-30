@@ -21,11 +21,12 @@ sys.stderr.reconfigure(encoding="utf-8")
 import icon  # noqa: E402
 import leaf  # noqa: E402
 import restable  # noqa: E402
+import artprofile  # noqa: E402
 import splash  # noqa: E402
 import voice  # noqa: E402
 import zebra  # noqa: E402
 
-VERSION = "1.6.1"
+VERSION = "1.7.0"
 PACKAGE = "app.zebra.browser"
 REPO = "https://github.com/TomiRoba/zebra-browser"
 APK = "Zebra-arm64.apk"     # имя в релизе: по нему приложение скачивает обновление
@@ -256,7 +257,23 @@ def png(im, size=None):
     return buf.getvalue()
 
 
+# Chromium 159 и после обновления расширения запускает старый фоновый скрипт, пока не сменится id.
+# Поэтому вместе с фоновым кодом меняют ключ расширения (и id в Boot), а потом хеш здесь.
+WORKERS = {
+    "anchor": (("background.js", "sites.js"), "14532cfa6fea080b"),
+    "lastik": (("background.js", "core.js"), "09513a7e8ef9c779"),
+}
+
+
+def check_workers():
+    for name, (files, known) in WORKERS.items():
+        code = b"".join(Path("extension", name, f).read_bytes() for f in files)
+        if hashlib.sha256(code).hexdigest()[:16] != known:
+            sys.exit(f"{name}: фоновый код изменился, расширению нужен новый ключ (см. WORKERS в build.py)")
+
+
 def extensions():
+    check_workers()
     blob, key = crx_parts(COOKIES.read_bytes())
     with zipfile.ZipFile(io.BytesIO(blob)) as z:
         cookies = {n: z.read(n) for n in z.namelist() if not n.endswith("/") and not n.startswith("_metadata/")}
@@ -265,11 +282,13 @@ def extensions():
     lastik.update({f"icon{s}.png": png(icon.eraser(s)) for s in (16, 32, 48, 128)})
     pub = subprocess.run(["openssl", "rsa", "-in", str(KEYS / "lastik.pem"), "-pubout", "-outform", "DER"],
                          capture_output=True, check=True).stdout
-    # Открытый ключ лежит в manifest.json, от него постоянный id (он же в Boot.JUMP_ID).
-    jump = {p.name: p.read_bytes() for p in Path("extension/jump").iterdir()}
-    jump.update({f"icon{s}.png": png(icon.jump(s)) for s in (16, 32, 48, 128)})
+    # У этих двух открытый ключ лежит в manifest.json, от него постоянный id (он же в Boot).
+    own = {}
+    for name, draw in (("jump", icon.jump), ("anchor", icon.anchor)):
+        own[name] = {p.name: p.read_bytes() for p in Path("extension", name).iterdir()}
+        own[name].update({f"icon{s}.png": png(draw(s)) for s in (16, 32, 48, 128)})
     out = {"assets/zebra/leaf.txt": f"{leaf.BACK}\n{leaf.FRONT}\n".encode()}
-    for name, files in (("lastik", with_key(lastik, pub)), ("cookies", with_key(cookies, key)), ("jump", jump)):
+    for name, files in (("lastik", with_key(lastik, pub)), ("cookies", with_key(cookies, key)), *own.items()):
         blob = pack(files)
         out[f"assets/zebra/{name}.zip"] = blob
         out[f"assets/zebra/{name}.sha256"] = hashlib.sha256(blob).hexdigest().encode()
@@ -306,6 +325,10 @@ def logo_code(path):
                       lambda m: m[1] + LOGO_DRAW + m[2], text, count=1, flags=re.S)
     if n != 1:
         sys.exit("рисование логотипа не найдено")
+    # Бесконечная анимация основы перерисовывала экран на каждом кадре, даже когда ничего не происходит.
+    text, n = re.subn(r"(\.method public final start\(\)V\n).*?(\.end method)", r"\1    .locals 0\n    return-void\n\2", text, count=1, flags=re.S)
+    if n != 1:
+        sys.exit("анимация логотипа не найдена")
     path.unlink()
     (WORK / "apk/smali_classes2/y01.smali").write_text(text, encoding="utf-8", newline="\n")
 
@@ -432,6 +455,65 @@ def menu():
                    code + "    invoke-static {v2, v1}, Lorg/zebra/Slots;->handles(Landroid/widget/ListView;Z)V\n")
 
 
+HANDLE_DRAW = """    .locals 8
+    iget-boolean v0, p0, Lqh1;->R:Z
+    if-eqz v0, :zebra_none
+    # В полноэкранном видео ручка не нужна: ни на экране, ни под пальцем.
+    invoke-static {p0}, Lorg/zebra/Handle;->fullscreen(Landroid/view/View;)Z
+    move-result v0
+    if-eqz v0, :zebra_draw
+    const/4 v0, 0x0
+    iput v0, p0, Lqh1;->B:F
+    goto :zebra_none
+    :zebra_draw
+    move-object v0, p1
+    iget-object v1, p0, Lqh1;->q:Landroid/graphics/Paint;
+    iget-object v2, p0, Lqh1;->r:Landroid/graphics/RectF;
+    invoke-virtual {p0}, Landroid/view/View;->getWidth()I
+    move-result v3
+    iget v4, p0, Lqh1;->s:F
+    iget v5, p0, Lqh1;->U:F
+    iget v6, p0, Lqh1;->B:F
+    iget v7, p0, Lqh1;->C:F
+    invoke-static/range {v0 .. v7}, Lorg/zebra/Handle;->draw(Landroid/graphics/Canvas;Landroid/graphics/Paint;Landroid/graphics/RectF;IFFFF)V
+    :zebra_none
+    return-void
+"""
+
+
+BOOKMARKS_START = """.method public static zebraStart(Landroid/net/Uri;Lorg/chromium/chrome/browser/bookmarks/BookmarkModel;)Ly82;
+    .locals 3
+    invoke-static {p0, p1}, Ly82;->b(Landroid/net/Uri;Lorg/chromium/chrome/browser/bookmarks/BookmarkModel;)Ly82;
+    move-result-object v0
+    iget-object v1, v0, Ly82;->c:Lorg/chromium/components/bookmarks/BookmarkId;
+    if-eqz v1, :zebra_same
+    invoke-virtual {p1}, Lorg/chromium/chrome/browser/bookmarks/BookmarkBridge;->t()Lorg/chromium/components/bookmarks/BookmarkId;
+    move-result-object v2
+    invoke-virtual {v1, v2}, Ljava/lang/Object;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :zebra_same
+    invoke-virtual {p1}, Lorg/chromium/chrome/browser/bookmarks/BookmarkBridge;->c()Z
+    move-result v1
+    if-eqz v1, :zebra_local
+    invoke-virtual {p1}, Lorg/chromium/chrome/browser/bookmarks/BookmarkBridge;->h()Lorg/chromium/components/bookmarks/BookmarkId;
+    move-result-object v1
+    goto :zebra_check
+    :zebra_local
+    invoke-virtual {p1}, Lorg/chromium/chrome/browser/bookmarks/BookmarkBridge;->q()Lorg/chromium/components/bookmarks/BookmarkId;
+    move-result-object v1
+    :zebra_check
+    if-eqz v1, :zebra_same
+    invoke-virtual {p1, v1}, Lorg/chromium/chrome/browser/bookmarks/BookmarkBridge;->e(Lorg/chromium/components/bookmarks/BookmarkId;)Z
+    move-result v2
+    if-eqz v2, :zebra_same
+    invoke-static {p1, v1}, Ly82;->a(Lorg/chromium/chrome/browser/bookmarks/BookmarkModel;Lorg/chromium/components/bookmarks/BookmarkId;)Ly82;
+    move-result-object v0
+    :zebra_same
+    return-object v0
+.end method
+"""
+
+
 def fixes():
     """Мелкие ошибки основы."""
     # Пока адрес редактируют, кнопки панели прозрачны, но лежат поверх «Копировать» и «Поделиться» и ловят нажатия.
@@ -439,6 +521,7 @@ def fixes():
     patch_once(row, "# virtual methods\n", """# virtual methods
 .method public final dispatchTouchEvent(Landroid/view/MotionEvent;)Z
     .locals 2
+    invoke-static {p0, p1}, Lorg/zebra/Slots;->touch(Landroid/view/View;Landroid/view/MotionEvent;)V
     invoke-virtual {p0}, Landroid/view/View;->getAlpha()F
     move-result v0
     const/high16 v1, 0x3f000000
@@ -451,6 +534,21 @@ def fixes():
     move-result v0
     return v0
 .end method
+""")
+    # Список выбора кнопки открывается после настоящего удержания (Slots.hold), а не затянувшегося нажатия.
+    listen = tight(WORK / "apk/smali/zg.smali")
+    patch_once(listen, "# instance fields\n", ".implements Ljava/lang/Runnable;\n# instance fields\n")
+    patch_once(listen, "    iget-object p1, p0, Lzg;->b:Lah;\n", "    iget-object v1, p0, Lzg;->b:Lah;\n")
+    patch_once(listen, "    iput-boolean v0, p1, Lah;->r:Z\n", "    iput-boolean v0, v1, Lah;->r:Z\n")
+    patch_once(listen, ".method public final onLongPress(Landroid/view/MotionEvent;)V\n    .locals 1\n",
+               """.method public final onLongPress(Landroid/view/MotionEvent;)V
+    .locals 1
+    iget-object v0, p0, Lzg;->b:Lah;
+    invoke-static {v0, p0}, Lorg/zebra/Slots;->hold(Landroid/view/View;Ljava/lang/Runnable;)V
+    return-void
+.end method
+.method public final run()V
+    .locals 2
 """)
     # То же с кнопкой меню: спрятан её родитель, а проверяли только её саму.
     bar = tight(WORK / "apk/smali/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.smali")
@@ -471,6 +569,32 @@ def fixes():
     move-result v1
     if-eqz v1, :cond_0
 """)
+    # Ручка прокрутки: вместо крупной «таблетки» тонкая полоска (src/org/zebra/Handle.java).
+    thumb = WORK / "apk/smali/qh1.smali"
+    text, n = re.subn(r"(\.method public final onDraw\(Landroid/graphics/Canvas;\)V\n).*?(\.end method)",
+                      lambda m: m[1] + HANDLE_DRAW + m[2], thumb.read_text(encoding="utf-8"), count=1, flags=re.S)
+    if n != 1:
+        sys.exit("рисование ручки прокрутки не найдено")
+    thumb.write_text(text, encoding="utf-8", newline="\n")
+    # На длинных страницах она не прячется совсем, а касания ловит уже, чем раньше (28 dp вместо 48).
+    patch_once(tight(thumb), """    const/high16 v4, 0x42400000    # 48.0f
+    mul-float/2addr v0, v4
+""", """    const/high16 v4, 0x41e00000    # 28.0f
+    mul-float/2addr v0, v4
+""")
+    patch_once(WORK / "apk/smali/ph1.smali", "    const/high16 v13, 0x42400000    # 48.0f\n",
+               "    const/high16 v13, 0x41e00000    # 28.0f\n")
+    patch_once(tight(WORK / "apk/smali/oh1.smali"), """    const-wide/16 v0, 0xfa
+    const/4 v2, 0x0
+""", """    iget v0, p0, Lqh1;->V:I
+    iget v1, p0, Lqh1;->W:I
+    invoke-static {v0, v1}, Lorg/zebra/Handle;->rest(II)F
+    move-result v2
+    const-wide/16 v0, 0xfa
+""")
+    # Закладки открываются сразу внутри «Мобильных закладок»; в корень ведёт стрелка «назад».
+    patch_once(WORK / "apk/smali/z62.smali", "Ly82;->b(Landroid/net/Uri;", "Ly82;->zebraStart(Landroid/net/Uri;")
+    patch_once(WORK / "apk/smali/y82.smali", "# virtual methods\n", BOOKMARKS_START + "# virtual methods\n")
     # Ярлыки на новой вкладке: вместо буквы логотип с самого сайта (src/org/zebra/SiteIcons.java).
     tile = tight(move("n8h"))
     patch_once(tile, "# instance fields\n", ".implements Lorg/zebra/SiteIcons$Ready;\n# instance fields\n")
@@ -498,6 +622,69 @@ def fixes():
     invoke-virtual {p0, p1, v0, v0, v0}, Ln8h;->onLargeIconAvailable(Landroid/graphics/Bitmap;IZI)V
     return-void
 .end method
+""")
+
+
+def panel():
+    """Боковая панель вкладок (src/org/zebra/Panel.java)."""
+    drawer = tight(move("vtg"))
+    # Логотип рядом со словом «zebra»: буква того же роста и на той же строке.
+    for old, new in (("v21, 0x43b22549", "v21, 0x43a68ccd"), ("v22, 0x4214b213", "v22, 0xc20c6666"), ("v23, 0x3e20474e", "v23, 0x3e8816f0")):
+        patch_once(drawer, f"    const {old}\n", f"    const {new}\n")
+    patch_once(drawer, "    iput-object v8, v1, Ljm1;->p:Landroid/widget/LinearLayout;\n", """    iput-object v8, v1, Ljm1;->p:Landroid/widget/LinearLayout;
+    iget-object v2, v1, Ljm1;->D:Landroid/widget/ImageButton;
+    invoke-static {v0, v8, v2}, Lorg/zebra/Panel;->dress(Landroid/app/Activity;Landroid/widget/LinearLayout;Landroid/widget/ImageButton;)V
+""")
+    # Панель выезжает быстрее: 220 мс вместо 380.
+    patch_once(tight(WORK / "apk/smali/jm1.smali"), "    const/high16 v2, 0x43be0000    # 380.0f\n", "    const/high16 v2, 0x435c0000    # 220.0f\n")
+    # Страница под панелью не сдвигается: двигать её поверхность на каждом кадре дорого.
+    patch_once(WORK / "apk/smali/jm1.smali", """    const v0, 0x7f0103b2
+    invoke-virtual {p1, v0}, La10;->findViewById(I)Landroid/view/View;
+    move-result-object p1
+    if-eqz p1, :cond_4
+""", """    const/4 p1, 0x0
+    if-eqz p1, :cond_4
+""")
+    # «Список / Сетка» уходил за край панели.
+    view = tight(move("gl1"))
+    patch_once(view, "onClick(Landroid/view/View;)V\n    .locals 5\n", "onClick(Landroid/view/View;)V\n    .locals 6\n    move-object v5, p1\n")
+    patch_once(view, "    invoke-virtual {v0}, Landroid/widget/PopupMenu;->show()V\n",
+               "    invoke-static {v0, v5}, Lorg/zebra/Panel;->show(Landroid/widget/PopupMenu;Landroid/view/View;)V\n")
+    # Кнопка меню переехала в панель, её место у адресной строки занимают остальные кнопки.
+    row = WORK / "apk/smali_classes2/bh.smali"
+    patch_once(row, """    :cond_9
+    return-void
+.end method
+""", """    :cond_9
+    invoke-static {}, Lbh;->c()[I
+    move-result-object v3
+    iget-object v4, p0, Lbh;->g:Landroid/view/View;
+    invoke-static {v3, v4}, Lorg/zebra/Panel;->place([ILandroid/view/View;)V
+    invoke-virtual {p0}, Lbh;->h()V
+    return-void
+.end method
+""")
+    patch_once(row, "    const v5, 0x800003\n    const v6, 0x800005\n    if-nez v3, :cond_1\n", """    sget-boolean v5, Lorg/zebra/Panel;->sMoved:Z
+    if-eqz v5, :zebra_menu
+    move v4, v0
+    :zebra_menu
+    const v5, 0x800003
+    const v6, 0x800005
+    if-nez v3, :cond_1
+""")
+    patch_once(WORK / "apk/smali/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.smali",
+               "    if-eqz p2, :cond_0\n    const/16 p1, 0x30\n", """    if-eqz p2, :cond_0
+    sget-boolean p2, Lorg/zebra/Panel;->sMoved:Z
+    if-nez p2, :cond_0
+    const/16 p1, 0x30
+""")
+    # Освободившееся место достаётся строке поиска с микрофоном, а не пятой кнопке.
+    patch_once(WORK / "apk/smali/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.smali", "    const/16 v2, 0x46\n", """    const/16 v2, 0x46
+    sget-boolean v3, Lorg/zebra/Panel;->sMoved:Z
+    if-eqz v3, :zebra_width
+    const/16 v2, 0x72
+    :zebra_width
+    const/4 v3, 0x0
 """)
 
 
@@ -592,6 +779,7 @@ def dex():
                    + "    invoke-static {v0}, Lorg/zebra/Slots;->mic(Landroid/view/View;)V\n")
         startup()
         fixes()
+        panel()
         # Касания свёрнутой строки панель забирает себе (листание вкладок); микрофон ей не отдаём.
         bar_id = """    const p0, 0x7f0107f8
     invoke-virtual {v0, p0}, Landroid/view/View;->findViewById(I)Landroid/view/View;
@@ -731,6 +919,9 @@ def main():
     splash_files, splash_table, splash_theme, components = splash.build(WORK / "splash", BT / "aapt2.exe", ANDROID_JAR, MAIN_THEME)
     replace = {**dex(), **icons(), "assets/bare/ublock_origin.crx": UBLOCK.read_bytes()}
     extra = {"classes3.dex": replace.pop("classes3.dex"), **extensions(), **splash_files, **voice.build(WORK, SDK)}
+    # С профилем телефон компилирует приложение сразу при установке (tools/artprofile.py).
+    code = {**replace, **extra}
+    extra["assets/art-profile/baseline.prof"] = artprofile.build([(n, code[n]) for n in ("classes.dex", "classes2.dex", "classes3.dex")])
     stats = {"manifest": 0, "strings": 0, "colors": 0, "pak": 0, "logo": 0}
     raw = WORK / "raw.apk"
     with zipfile.ZipFile(BASE) as src, zipfile.ZipFile(raw, "w") as dst:

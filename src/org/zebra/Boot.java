@@ -2,6 +2,7 @@ package org.zebra;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.graphics.drawable.Icon;
@@ -12,22 +13,28 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Collections;
+import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.json.JSONObject;
 
 /** Распаковывает встроенные расширения и отдаёт их пути для --load-extension. */
 public final class Boot {
-    private static final String[] NAMES = {"lastik", "cookies", "jump"};
-    private static final String JUMP_ID = "klhbfbmpoddoojoedeinblgfflhhndjo";      // от ключа в extension/jump/manifest.json
+    private static final String[] NAMES = {"lastik", "cookies", "jump", "anchor"};
+    /** Те, что выключаются в BarSettings, и их id: он получается из ключа в manifest.json расширения. */
+    private static final Map<String, String> IDS = Map.of(
+            "jump", "klhbfbmpoddoojoedeinblgfflhhndjo",
+            "anchor", "hcmdnejcdjochjjpfdialkbloahgceif");
 
     private Boot() {}
 
     public static String extensions(Context context) {
         SiteIcons.start(context);
+        Lock.start(context);
+        smooth(context);
         try {
             seedPreferences(context);
-            if (jump(context)) allowIncognito(context, JUMP_ID);
+            for (String name : IDS.keySet()) if (on(context, name)) allowIncognito(context, IDS.get(name));
         } catch (Exception e) {
             Log.e("Zebra", "preferences", e);
         }
@@ -36,7 +43,7 @@ public final class Boot {
             File root = new File(context.getFilesDir(), "zebra_extensions");
             StringBuilder paths = new StringBuilder();
             for (String name : NAMES) {
-                if (name.equals("jump") && !jump(context)) continue;
+                if (!on(context, name)) continue;
                 File dir = new File(root, name);
                 unpack(context, name, dir);
                 if (paths.length() > 0) paths.append(',');
@@ -48,6 +55,15 @@ public final class Boot {
             Log.e("Zebra", "extensions", e);
             return null;
         }
+    }
+
+    /**
+     * Размытие под панелью и меню пересчитывалось на каждом кадре, и вместо 120 кадров в секунду
+     * выходило 30–60. Выключаем один раз; в настройках внешнего вида его можно вернуть.
+     */
+    private static void smooth(Context context) {
+        SharedPreferences settings = context.getSharedPreferences(context.getPackageName() + "_preferences", Context.MODE_PRIVATE);
+        if (!settings.contains("Bare.Glass")) settings.edit().putBoolean("Bare.Glass", false).apply();
     }
 
     /** По долгому нажатию на значок «Зебры» открываются настройки строки поиска. */
@@ -89,16 +105,16 @@ public final class Boot {
         mark.createNewFile();
     }
 
-    /** Включён ли «Прыжок». Меняется в BarSettings, действует со следующего запуска браузера. */
-    static boolean jump(Context context) {
-        return context.getSharedPreferences("zebra", Context.MODE_PRIVATE).getBoolean("jump", true);
+    /** Включено ли расширение. Меняется в BarSettings, действует со следующего запуска браузера. */
+    static boolean on(Context context, String name) {
+        return context.getSharedPreferences("zebra", Context.MODE_PRIVATE).getBoolean(name, true);
     }
 
-    static void jump(Context context, boolean on) {
+    static void set(Context context, String name, boolean on) {
         // commit: сразу после этого процесс могут перезапустить.
-        context.getSharedPreferences("zebra", Context.MODE_PRIVATE).edit().putBoolean("jump", on).commit();
+        context.getSharedPreferences("zebra", Context.MODE_PRIVATE).edit().putBoolean(name, on).commit();
         // Пока расширение выключено, браузер может забыть его разрешения; при включении выдадим заново.
-        new File(context.getFilesDir(), "zebra_incognito_" + JUMP_ID).delete();
+        if (IDS.containsKey(name)) new File(context.getFilesDir(), "zebra_incognito_" + IDS.get(name)).delete();
     }
 
     private static File preferences(Context context) {

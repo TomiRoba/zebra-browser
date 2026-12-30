@@ -1,0 +1,54 @@
+{
+  "manifest_version": 3,
+  "name": "Якорь",
+  "description": "Не даёт рекламе перекидывать вас на другие сайты и открывать лишние вкладки.",
+  "version": "1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2zXF7t0JXAeVrR9xXRvdyhWmm/mVIBuzZlctWUY4uyOMthgEkVKv0GWU2TbVLMuaXUk/DYSpXEi5ID1vPtzazqN8EmF1K2oGazOMx73Ky5ODjC9nc9XtCkT8K50Snn0aV2PTj4h2rysR///VVP7TChR/nzpnaN2fHTyDrJg7H7pzxAUDVmZLAESwZ2q9xWLo7oO7f8S99V9Ec8QQmfo5tzk3ghufNNI0P76qzbGKx89I6SUdCX9xIzmv8sbD4wjHK5KqIfH8bG6pZM6N3icZ0rAO9OtoMEq74UrmZZeo3Z1Y1HSaOX1zy54NNSFX/QAnEKYGrydfwN57PlljzqgkiQIDAQAB",
+  "minimum_chrome_version": "128",
+  "permissions": [
+    "storage",
+    "webRequest",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "note.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true
+    },
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "sites.js",
+        "guard.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "world": "MAIN"
+    }
+  ],
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}

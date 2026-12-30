@@ -138,8 +138,16 @@ public final class BarSettings extends Activity {
         list.addView(text(getString(R.string.hold_note), 14, MUTED));
 
         title(R.string.jump_title);
-        toggle(R.string.jump_on, Boot.jump(this), this::jump);
+        toggle(R.string.jump_on, Boot.on(this, "jump"), on -> extension("jump", on));
         list.addView(text(getString(R.string.jump_note), 14, MUTED));
+
+        title(R.string.anchor_title);
+        toggle(R.string.anchor_on, Boot.on(this, "anchor"), on -> extension("anchor", on));
+        list.addView(text(getString(R.string.anchor_note), 14, MUTED));
+
+        title(R.string.lock_title);
+        toggle(R.string.lock_on, Boot.on(this, Lock.NAME), this::lock);
+        list.addView(text(getString(Lock.possible(this) ? R.string.lock_note : R.string.lock_none), 14, MUTED));
         scroll.removeAllViews();
         scroll.addView(list);
         scroll.post(() -> {                             // после перестройки всё остаётся на своих местах
@@ -194,9 +202,18 @@ public final class BarSettings extends Activity {
                 }).show();
     }
 
+    /** Снять замок может только хозяин телефона, иначе он ничего бы не защищал. */
+    private void lock(boolean on) {
+        if (on || !Lock.possible(this)) {
+            Boot.set(this, Lock.NAME, on);
+        } else {
+            Lock.ask(this, R.string.lock_off, () -> Boot.set(this, Lock.NAME, false), this::build);
+        }
+    }
+
     /** Расширения загружаются при запуске, поэтому предлагаем перезапустить браузер. */
-    private void jump(boolean on) {
-        Boot.jump(this, on);
+    private void extension(String name, boolean on) {
+        Boot.set(this, name, on);
         new AlertDialog.Builder(this).setMessage(R.string.jump_restart)
                 .setPositiveButton(R.string.jump_now, (dialog, which) -> {
                     Bar.updateAll(this);

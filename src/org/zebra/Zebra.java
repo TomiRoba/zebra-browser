@@ -20,7 +20,7 @@ import java.util.WeakHashMap;
 public final class Zebra {
     private static final float WIDTH = 18, RIM = 3, EYE = 3.6f;
     private static final long DRAW = 700, EARS = 300, EYES = 620, POP = 260, GROWN = 950;
-    private static final long BLINK_EVERY = 7000, BLINK = 260, TWITCH = 520;
+    private static final long BLINK_EVERY = 7000, BLINK = 260, TWITCH = 520, SWAY = 1100;
     private static final long REPLAY_AFTER = 30 * 60 * 1000, AFTER_SPLASH = 500;
 
     private static final WeakHashMap<Drawable, Runnable> sRedraws = new WeakHashMap<>();
@@ -31,7 +31,7 @@ public final class Zebra {
 
     /** Вызывается из класса логотипа вместо его собственного рисования. */
     public static void draw(Canvas canvas, Drawable self, Drawable word,
-            float width, float height, float x, float y, float scale, float sway) {
+            float width, float height, float x, float y, float scale, float unused) {
         Rect bounds = self.getBounds();
         if (bounds.isEmpty()) return;
         if (word != null) {
@@ -56,7 +56,9 @@ public final class Zebra {
         place.preTranslate(520.5f, 518.3f);
         place.preScale(8, 8);
         place.preTranslate(-50, -48.5f);
-        place.preRotate(2.8f * sway, 50, 88);
+        // Покачивается только вместе с морганием: постоянное движение держало весь экран на 120 кадрах в секунду.
+        long phase = moving && time >= BLINK_EVERY ? time % BLINK_EVERY : SWAY;
+        if (phase < SWAY) place.preRotate(2.8f * (float) Math.sin(2 * Math.PI * phase / SWAY), 50, 88);
         if (!Hold.draws(self, place)) {
             canvas.save();
             canvas.concat(place);
@@ -192,7 +194,7 @@ public final class Zebra {
         long wait = 0;
         if (time >= GROWN) {
             long phase = time % BLINK_EVERY;
-            if (time < BLINK_EVERY || phase > TWITCH + 50) wait = BLINK_EVERY - phase;
+            if (time < BLINK_EVERY || phase > SWAY + 50) wait = BLINK_EVERY - phase;
         }
         Runnable redraw = sRedraws.get(self);
         if (redraw == null) {

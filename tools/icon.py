@@ -72,11 +72,25 @@ def jump(size):
     return im.resize((size, size), Image.LANCZOS)
 
 
+def anchor(size):
+    """Якорь: остаёмся на месте."""
+    im = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((0, 0, 511, 511), 100, fill="white")
+    d.ellipse((206, 76, 306, 176), outline="black", width=30)
+    d.line((256, 165, 256, 420), fill="black", width=34)
+    d.line((176, 222, 336, 222), fill="black", width=32)
+    d.arc((104, 130, 408, 434), 10, 170, fill="black", width=34)
+    d.polygon([(70, 330), (110, 240), (166, 318)], fill="black")
+    d.polygon([(442, 330), (402, 240), (346, 318)], fill="black")
+    return im.resize((size, size), Image.LANCZOS)
+
+
 if __name__ == "__main__":
     import os
     os.makedirs("work", exist_ok=True)
-    sheet = Image.new("RGB", (1610, 320), "#888")
-    for i, im in enumerate((legacy(True), legacy(False), monochrome(), eraser(256), jump(256))):
+    sheet = Image.new("RGB", (1920, 320), "#888")
+    for i, im in enumerate((legacy(True), legacy(False), monochrome(), eraser(256), jump(256), anchor(256))):
         im = im.resize((256, 256), Image.LANCZOS)
         sheet.paste(im, (30 + i * 310, 32), im)
     sheet.save("work/icons.png")

@@ -2,7 +2,9 @@ package org.zebra;
 
 import android.content.Context;
 import android.graphics.Rect;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -18,7 +20,47 @@ public final class Slots {
     public static int sMenuName = R.string.menu_edit, sMenuIcon = R.drawable.ic_tune;
     public static int sWidgetName = R.string.menu_widget, sWidgetIcon = R.drawable.ic_widget;
 
+    /** Сколько держать кнопку, чтобы открылся список выбора, мс. */
+    private static final int HOLD = 800;
+    private static View held;
+    private static Runnable waiting;
+    private static float downX, downY;
+
     private Slots() {}
+
+    /**
+     * Система решила, что кнопку удерживают. На некоторых телефонах это всего 0,4 секунды, и обычное
+     * неторопливое нажатие открывало список выбора вместо самой кнопки. Поэтому ждём ещё.
+     */
+    public static void hold(View slot, Runnable choose) {
+        release();
+        held = slot;
+        // Второй шаг нужен, если телефон подвис: палец уже отпустили, но об этом ещё не сообщили.
+        waiting = () -> {
+            waiting = choose;
+            slot.postDelayed(choose, 50);
+        };
+        slot.postDelayed(waiting, Math.max(0, HOLD - 50 - ViewConfiguration.getLongPressTimeout()));
+    }
+
+    /** Все касания кнопки: отпустили или увели палец, значит, это не удержание. */
+    public static void touch(View slot, MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            downX = event.getX();
+            downY = event.getY();
+        }
+        boolean still = action == MotionEvent.ACTION_MOVE
+                && Math.hypot(event.getX() - downX, event.getY() - downY)
+                        <= 2 * ViewConfiguration.get(slot.getContext()).getScaledTouchSlop();
+        if (!still) release();
+    }
+
+    private static void release() {
+        if (held != null) held.removeCallbacks(waiting);
+        held = null;
+        waiting = null;
+    }
 
     /** Кнопку выбрали; пустое место ничем не выдаёт себя, поэтому подсказываем, как её вернуть. */
     public static void chosen(Context context, int choice) {
