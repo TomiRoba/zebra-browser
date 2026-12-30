@@ -26,7 +26,7 @@ import splash  # noqa: E402
 import voice  # noqa: E402
 import zebra  # noqa: E402
 
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 PACKAGE = "app.zebra.browser"
 REPO = "https://github.com/TomiRoba/zebra-browser"
 APK = "Zebra-arm64.apk"     # имя в релизе: по нему приложение скачивает обновление
@@ -625,6 +625,22 @@ def fixes():
 """)
 
 
+def address():
+    """Русские и другие нелатинские слова в адресе читаются при правке (src/org/zebra/Address.java)."""
+    data = tight(move("q3i"))
+    patch_once(data, "    iput-object p4, v0, Lq3i;->c:Ljava/lang/String;\n", """    if-eqz p0, :zebra_plain
+    invoke-static {p1, p4}, Lorg/zebra/Address;->edit(Ljava/lang/CharSequence;Ljava/lang/String;)Ljava/lang/String;
+    move-result-object p4
+    :zebra_plain
+    iput-object p4, v0, Lq3i;->c:Ljava/lang/String;
+""")
+    # С этим текстом браузер сверяет строку: пока она не тронута, справа «Копировать» и «Поделиться».
+    patch_once(tight(move("u39")), "    iput-object v14, v5, Lbm0;->C:Ljava/lang/String;\n", """    invoke-static {v14}, Lorg/zebra/Address;->readable(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v14
+    iput-object v14, v5, Lbm0;->C:Ljava/lang/String;
+""")
+
+
 def panel():
     """Боковая панель вкладок (src/org/zebra/Panel.java)."""
     drawer = tight(move("vtg"))
@@ -780,6 +796,7 @@ def dex():
         startup()
         fixes()
         panel()
+        address()
         # Касания свёрнутой строки панель забирает себе (листание вкладок); микрофон ей не отдаём.
         bar_id = """    const p0, 0x7f0107f8
     invoke-virtual {v0, p0}, Landroid/view/View;->findViewById(I)Landroid/view/View;
