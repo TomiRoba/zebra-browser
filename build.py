@@ -26,7 +26,7 @@ import splash  # noqa: E402
 import voice  # noqa: E402
 import zebra  # noqa: E402
 
-VERSION = "1.7.2"
+VERSION = "1.7.3"
 PACKAGE = "app.zebra.browser"
 REPO = "https://github.com/TomiRoba/zebra-browser"
 APK = "Zebra-arm64.apk"     # имя в релизе: по нему приложение скачивает обновление
@@ -863,6 +863,15 @@ def suggestions():
     patch_once(tight(move("n29")), marks, marks + f"    invoke-static {{v9}}, {it}->zebraMarks(Ltt1;)V\n")
 
 
+def links():
+    """Ссылки из других приложений открываются обычной вкладкой, а не мини-окном (src/org/zebra/Links.java)."""
+    path = tight(move("org/chromium/chrome/browser/document/ChromeLauncherActivity"))
+    clean = "    invoke-static {v2}, Lfb8;->z(Landroid/content/Intent;)Landroid/content/Intent;\n    move-result-object v2\n"
+    patch_once(path, clean, clean + """    invoke-static {p0, v2}, Lorg/zebra/Links;->plain(Landroid/content/Context;Landroid/content/Intent;)Landroid/content/Intent;
+    move-result-object v2
+""")
+
+
 def panel():
     """Боковая панель вкладок (src/org/zebra/Panel.java)."""
     drawer = tight(move("vtg"))
@@ -1023,6 +1032,7 @@ def dex():
         back()
         places()
         suggestions()
+        links()
         # Касания свёрнутой строки панель забирает себе (листание вкладок); микрофон ей не отдаём.
         bar_id = """    const p0, 0x7f0107f8
     invoke-virtual {v0, p0}, Landroid/view/View;->findViewById(I)Landroid/view/View;

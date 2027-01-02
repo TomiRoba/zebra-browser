@@ -148,6 +148,10 @@ public final class BarSettings extends Activity {
         toggle(R.string.jump_on, Boot.on(this, "jump"), on -> extension("jump", on));
         list.addView(text(getString(R.string.jump_note), 14, MUTED));
 
+        title(R.string.links_title);
+        toggle(R.string.links_on, Boot.on(this, Links.NAME), on -> Boot.set(this, Links.NAME, on));
+        list.addView(text(getString(R.string.links_note), 14, MUTED));
+
         title(R.string.anchor_title);
         toggle(R.string.anchor_on, Boot.on(this, "anchor"), on -> extension("anchor", on));
         list.addView(text(getString(R.string.anchor_note), 14, MUTED));

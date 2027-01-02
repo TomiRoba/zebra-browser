@@ -70,6 +70,9 @@
     <string name="jump_title">Double tap turns pages</string>
     <string name="jump_on">Jump extension</string>
     <string name="jump_note">Two taps on an empty spot: next page of the site on the right, previous on the left. Works in incognito too.</string>
+    <string name="links_title">Links from apps</string>
+    <string name="links_on">Open in a regular tab</string>
+    <string name="links_note">A link from another app opens as usual, with your address bar. When off, apps can show it in a mini window with a close button. Account sign-in always uses the mini window.</string>
     <string name="anchor_title">Ad redirect protection</string>
     <string name="anchor_on">Anchor extension</string>
     <string name="anchor_note">Sites and ads cannot send you to another site or open extra tabs without a link you tapped. If the redirect was needed, tap Open in the message. Works in incognito too.</string>
