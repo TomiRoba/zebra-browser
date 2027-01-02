@@ -45,6 +45,7 @@ public final class BarSettings extends Activity {
     private FrameLayout preview;
     private LinearLayout list;
     private ScrollView scroll;
+    private static int left;       // докуда было пролистано в прошлый раз
     private final List<HorizontalScrollView> strips = new ArrayList<>();
     private float dp;
 
@@ -82,6 +83,12 @@ public final class BarSettings extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        left = scroll.getScrollY();
+    }
+
+    @Override
     protected void onDestroy() {
         super.onDestroy();
         Bar.changed = null;
@@ -94,7 +101,7 @@ public final class BarSettings extends Activity {
     }
 
     private void build() {
-        int at = scroll.getScrollY();
+        int at = scroll.getChildCount() == 0 ? left : scroll.getScrollY();
         int[] sides = strips.stream().mapToInt(View::getScrollX).toArray();
         strips.clear();
         list = column();

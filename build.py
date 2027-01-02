@@ -26,7 +26,7 @@ import splash  # noqa: E402
 import voice  # noqa: E402
 import zebra  # noqa: E402
 
-VERSION = "1.7.1"
+VERSION = "1.7.2"
 PACKAGE = "app.zebra.browser"
 REPO = "https://github.com/TomiRoba/zebra-browser"
 APK = "Zebra-arm64.apk"     # имя в релизе: по нему приложение скачивает обновление
@@ -350,6 +350,7 @@ LOGO_DRAW = """    .locals 9
 
 def move(name):
     """В classes.dex занят весь лимит в 65536 методов, а в classes2.dex место есть."""
+    (WORK / f"apk/smali_classes2/{name}.smali").parent.mkdir(parents=True, exist_ok=True)
     shutil.move(WORK / f"apk/smali/{name}.smali", WORK / f"apk/smali_classes2/{name}.smali")
     return WORK / f"apk/smali_classes2/{name}.smali"
 
@@ -641,6 +642,227 @@ def address():
 """)
 
 
+def downloads():
+    """В инкогнито файл скачивается сразу: на вопрос «Скачать файл?» отвечаем «да» сами."""
+    path = tight(WORK / "apk/smali/org/chromium/chrome/browser/download/DownloadMessageBridge.smali")
+    head = (".method public static showIncognitoDownloadMessage(Lorg/chromium/ui/base/WindowAndroid;"
+            "Lorg/chromium/base/JniOnceCallback;)V\n    .locals 4\n")
+    patch_once(path, head, head + """    sget-object p0, Ljava/lang/Boolean;->TRUE:Ljava/lang/Boolean;
+    invoke-interface {p1, p0}, Lorg/chromium/base/Callback;->onResult(Ljava/lang/Object;)V
+    return-void
+""")
+    # Окно с именем и папкой остаётся тем, кто сам включил «Спрашивать, куда сохранять» (1), и для ошибок с папкой.
+    it = "Lorg/chromium/chrome/browser/download/DownloadDialogBridge;"
+    profile = "Lorg/chromium/chrome/browser/profiles/Profile;"
+    path = tight(move("org/chromium/chrome/browser/download/DownloadDialogBridge"))
+    head = f"    iput-object p7, p0, {it}->f:{profile}\n"
+    patch_once(path, f"Ljava/lang/String;{profile})V\n    .locals 1\n    iput-object p1, p0, {it}->c:",
+               f"Ljava/lang/String;{profile})V\n    .locals 2\n    iput-object p1, p0, {it}->c:")
+    patch_once(path, head, head + f"""    if-eqz p7, :zebra_ask
+    invoke-virtual {{p7}}, {profile}->i()Z
+    move-result v0
+    if-eqz v0, :zebra_ask
+    const/4 v0, 0x1
+    if-eq p5, v0, :zebra_plain
+    const/4 v0, 0x4
+    if-ne p5, v0, :zebra_ask
+    :zebra_plain
+    invoke-virtual {{p7}}, {profile}->d(){profile}
+    move-result-object v0
+    invoke-static {{v0}}, Lw5i;->b(Lorg/chromium/content_public/browser/BrowserContextHandle;)Lorg/chromium/components/prefs/PrefService;
+    move-result-object v0
+    const-string v1, "download.prompt_for_download_android"
+    invoke-virtual {{v0, v1}}, Lorg/chromium/components/prefs/PrefService;->c(Ljava/lang/String;)I
+    move-result v0
+    const/4 v1, 0x1
+    if-eq v0, v1, :zebra_ask
+    const/4 v0, 0x0
+    invoke-virtual {{p0, p6, v0}}, {it}->b(Ljava/lang/String;Z)V
+    return-void
+    :zebra_ask
+""")
+    # Карточка «Открыть / Показать в папке» после загрузки не выезжает; ход загрузки в адресной строке остаётся.
+    done = "    invoke-virtual {v0}, Ls71;->e()V\n    invoke-static {}, Ljava/lang/System;->currentTimeMillis()J\n"
+    patch_once(tight(WORK / "apk/smali/s71.smali"), done, "    invoke-virtual {v0}, Ls71;->e()V\n    return-void\n"
+               "    invoke-static {}, Ljava/lang/System;->currentTimeMillis()J\n")
+
+
+def back():
+    """«Назад» не перескакивает страницу поиска (src/org/zebra/Back.java)."""
+    path = tight(move("org/chromium/content/browser/framehost/NavigationControllerImpl"))
+    it = "Lorg/chromium/content/browser/framehost/NavigationControllerImpl;"
+    entry = "Lorg/chromium/content_public/browser/NavigationEntry;"
+    # k() — можно ли назад, g() — назад, d() — номер текущей страницы, c(i) — страница, x() — куда идём, A(i) — перейти.
+    for name in ("k()Z", "g()V"):
+        patch_once(path, f".method public final {name}\n", f".method public final zebra_{name}\n")
+    patch_once(path, "# virtual methods\n", f"""# virtual methods
+.method public final zebraSearch()I
+    .locals 3
+    invoke-virtual {{p0}}, {it}->d()I
+    move-result v0
+    if-lez v0, :none
+    invoke-virtual {{p0, v0}}, {it}->zebraIs(I)Z
+    move-result v1
+    if-nez v1, :none
+    :next
+    add-int/lit8 v0, v0, -0x1
+    if-ltz v0, :none
+    invoke-virtual {{p0, v0}}, {it}->zebraIs(I)Z
+    move-result v1
+    if-eqz v1, :next
+    return v0
+    :none
+    const/4 v0, -0x1
+    return v0
+.end method
+.method public final zebraIs(I)Z
+    .locals 1
+    invoke-virtual {{p0, p1}}, {it}->c(I){entry}
+    move-result-object v0
+    if-eqz v0, :no
+    iget-object v0, v0, {entry}->b:Lorg/chromium/url/GURL;
+    if-eqz v0, :no
+    invoke-virtual {{v0}}, Lorg/chromium/url/GURL;->k()Ljava/lang/String;
+    move-result-object v0
+    invoke-static {{v0}}, Lorg/zebra/Back;->search(Ljava/lang/String;)Z
+    move-result v0
+    return v0
+    :no
+    const/4 v0, 0x0
+    return v0
+.end method
+.method public final k()Z
+    .locals 1
+    invoke-virtual {{p0}}, {it}->zebra_k()Z
+    move-result v0
+    if-nez v0, :yes
+    invoke-virtual {{p0}}, {it}->zebraSearch()I
+    move-result v0
+    if-gez v0, :yes
+    const/4 v0, 0x0
+    return v0
+    :yes
+    const/4 v0, 0x1
+    return v0
+.end method
+.method public final g()V
+    .locals 3
+    invoke-virtual {{p0}}, {it}->zebraSearch()I
+    move-result v0
+    if-gez v0, :search
+    invoke-virtual {{p0}}, {it}->zebra_g()V
+    return-void
+    :search
+    invoke-virtual {{p0}}, {it}->d()I
+    move-result v1
+    add-int/lit8 v1, v1, -0x1
+    if-eq v0, v1, :go
+    invoke-virtual {{p0}}, {it}->zebra_k()Z
+    move-result v1
+    if-eqz v1, :go
+    invoke-virtual {{p0}}, {it}->zebra_g()V
+    invoke-virtual {{p0}}, {it}->x(){entry}
+    move-result-object v1
+    if-eqz v1, :done
+    iget v1, v1, {entry}->a:I
+    if-ge v1, v0, :done
+    :go
+    invoke-virtual {{p0, v0}}, {it}->A(I)V
+    :done
+    return-void
+.end method
+""")
+
+
+def places():
+    """Список настроек открывается там, где его оставили (src/org/zebra/Place.java)."""
+    path = tight(move("bfc"))
+    text = path.read_text(encoding="utf-8")
+    head, body = text.split(".method public t1(Landroid/view/View;Landroid/os/Bundle;)V\n", 1)
+    body, rest = body.split(".end method", 1)
+    if body.count("    return-void\n") != 1:
+        sys.exit("bfc.smali: не нашёл конец t1")
+    body = body.replace("    return-void\n", """    iget-object p1, p0, Lsq6;->v:Landroid/os/Bundle;
+    iget-object p2, p0, Lbfc;->u0:Landroidx/recyclerview/widget/RecyclerView;
+    invoke-static {p0, p1, p2}, Lorg/zebra/Place;->page(Ljava/lang/Object;Landroid/os/Bundle;Landroid/view/View;)V
+    return-void
+""")
+    path.write_text(head + ".method public t1(Landroid/view/View;Landroid/os/Bundle;)V\n" + body + ".end method" + rest,
+                    encoding="utf-8", newline="\n")
+
+
+def suggestions():
+    """Сохранённые закладки не появляются в подсказках адресной строки."""
+    result = "Lorg/chromium/components/omnibox/AutocompleteResult;"
+    match = "Lorg/chromium/components/omnibox/AutocompleteMatch;"
+    it = "Lorg/chromium/chrome/browser/omnibox/suggestions/AutocompleteController;"
+    # Движок сверяет список с полным, поэтому полный храним рядом.
+    full = tight(WORK / "apk/smali/org/chromium/components/omnibox/AutocompleteResult.smali")
+    patch_once(full, "# instance fields\n", "# instance fields\n.field public zebra:Ljava/util/List;\n")
+    path = tight(move("org/chromium/chrome/browser/omnibox/suggestions/AutocompleteController"))
+    patch_once(path, f"    iget-object p1, p0, {result}->b:Ljava/util/List;\n", f"""    iget-object p1, p0, {result}->zebra:Ljava/util/List;
+    if-nez p1, :zebra_full
+    iget-object p1, p0, {result}->b:Ljava/util/List;
+    :zebra_full
+""")
+    patch_once(path, f"    iput-object v1, v0, {it}->c:{result}\n", f"""    iput-object v1, v0, {it}->c:{result}
+    invoke-static/range {{p1 .. p1}}, {it}->zebraTrim({result})V
+""")
+    patch_once(path, "# instance fields\n", "# static fields\n.field public static zebra:Ltt1;\n# instance fields\n")
+    patch_once(path, "# virtual methods\n", f"""# Кто знает закладки: в отдельном окне поиска (виджет) такого нет, там остаётся прежний.
+.method public static zebraMarks(Ltt1;)V
+    .locals 1
+    instance-of v0, p0, Lefh;
+    if-eqz v0, :skip
+    sput-object p0, {it}->zebra:Ltt1;
+    :skip
+    return-void
+.end method
+.method public static zebraTrim({result})V
+    .locals 6
+    if-eqz p0, :done
+    iget-object v0, p0, {result}->zebra:Ljava/util/List;
+    if-nez v0, :done
+    iget-object v0, p0, {result}->b:Ljava/util/List;
+    invoke-interface {{v0}}, Ljava/util/List;->isEmpty()Z
+    move-result v1
+    if-nez v1, :done
+    new-instance v1, Ljava/util/ArrayList;
+    invoke-direct {{v1, v0}}, Ljava/util/ArrayList;-><init>(Ljava/util/Collection;)V
+    iput-object v1, p0, {result}->zebra:Ljava/util/List;
+    sget-object v4, {it}->zebra:Ltt1;
+    invoke-interface {{v0}}, Ljava/util/List;->iterator()Ljava/util/Iterator;
+    move-result-object v0
+    :next
+    invoke-interface {{v0}}, Ljava/util/Iterator;->hasNext()Z
+    move-result v1
+    if-eqz v1, :done
+    invoke-interface {{v0}}, Ljava/util/Iterator;->next()Ljava/lang/Object;
+    move-result-object v1
+    check-cast v1, {match}
+    iget v2, v1, {match}->a:I
+    # 0 — адрес, который человек набрал сам; 16 — закладка.
+    if-eqz v2, :next
+    const/16 v3, 0x10
+    if-eq v2, v3, :drop
+    if-eqz v4, :next
+    iget-object v2, v1, {match}->k:Lorg/chromium/url/GURL;
+    if-eqz v2, :next
+    invoke-interface {{v4, v2}}, Ltt1;->c(Lorg/chromium/url/GURL;)Z
+    move-result v2
+    if-eqz v2, :next
+    :drop
+    invoke-interface {{v0}}, Ljava/util/Iterator;->remove()V
+    goto :next
+    :done
+    return-void
+.end method
+# virtual methods
+""")
+    marks = "    iput-object v9, v5, Lym0;->e:Ltt1;\n"
+    patch_once(tight(move("n29")), marks, marks + f"    invoke-static {{v9}}, {it}->zebraMarks(Ltt1;)V\n")
+
+
 def panel():
     """Боковая панель вкладок (src/org/zebra/Panel.java)."""
     drawer = tight(move("vtg"))
@@ -797,6 +1019,10 @@ def dex():
         fixes()
         panel()
         address()
+        downloads()
+        back()
+        places()
+        suggestions()
         # Касания свёрнутой строки панель забирает себе (листание вкладок); микрофон ей не отдаём.
         bar_id = """    const p0, 0x7f0107f8
     invoke-virtual {v0, p0}, Landroid/view/View;->findViewById(I)Landroid/view/View;
